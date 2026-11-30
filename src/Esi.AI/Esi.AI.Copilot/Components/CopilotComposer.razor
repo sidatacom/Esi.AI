@@ -1,0 +1,131 @@
+@namespace Esi.AI.Copilot
+
+<div class="copilot-composer @(IsActive ? "active" : "")">
+    <textarea value="@Prompt"
+              @oninput="HandlePromptInput"
+              placeholder="Ask Copilot..."
+              disabled="@IsBusy"
+              rows="3"
+              aria-label="Copilot prompt"></textarea>
+
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="copilot-composer-status">@StatusMessage</div>
+    }
+
+    <div class="copilot-composer-toolbar">
+        <div class="copilot-composer-tools">
+            <button type="button" class="copilot-icon-button" title="Anhänge hinzufügen" @onclick="AttachmentRequestedAsync">+</button>
+            <select class="copilot-agent-mode" @bind="AgentMode" aria-label="Agent mode">
+                <option value="Agent">Agent</option>
+                <option value="Interactive">Interactive</option>
+                <option value="Plan">Plan</option>
+                <option value="Autopilot">Autopilot</option>
+            </select>
+            <select class="copilot-mode-detail" @bind="Permissions" aria-label="Permissions">
+                <option value="Allow all">Allow all</option>
+                <option value="Manual permissions">Manual permissions</option>
+                <option value="Ask before edits">Ask before edits</option>
+            </select>
+        </div>
+
+        <div class="copilot-composer-controls">
+            <select class="copilot-model-picker" @bind="SelectedModel" aria-label="GitHub model">
+                @foreach (var model in Models)
+                {
+                    <option value="@model.Id">@model.Name</option>
+                }
+            </select>
+            <select class="copilot-effort-picker" @bind="Effort" aria-label="Effort level">
+                <option value="Low">Low</option>
+                <option value="Medium">Medium</option>
+                <option value="High">High</option>
+                <option value="Extra High">Extra High</option>
+                <option value="Max">Max</option>
+            </select>
+            <label class="copilot-sandbox-toggle" title="Sandboxing für Terminalbefehle">
+                <input type="checkbox" @bind="SandboxTerminal" />
+                Sandbox
+            </label>
+
+            @if (IsSending)
+            {
+                <button type="button" class="copilot-abort-button" @onclick="AbortAsync" disabled="@IsBusy">Stop</button>
+            }
+            <button type="button"
+                    class="copilot-send-button"
+                    @onclick="SendAsync"
+                    disabled="@(IsBusy || string.IsNullOrWhiteSpace(Prompt))"
+                    title="Senden">↑</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Prompt { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> PromptChanged { get; set; }
+    [Parameter] public IReadOnlyList<Esi.AI.Models.CopilotModelOption> Models { get; set; } = [];
+    [Parameter] public string SelectedModel { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> SelectedModelChanged { get; set; }
+    [Parameter] public bool IsActive { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public bool IsSending { get; set; }
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public EventCallback SendRequested { get; set; }
+    [Parameter] public EventCallback AbortRequested { get; set; }
+    [Parameter] public EventCallback AttachmentRequested { get; set; }
+
+    private string agentMode = "Agent";
+    private string AgentMode
+    {
+        get => agentMode;
+        set
+        {
+            agentMode = value;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private string permissions = "Manual permissions";
+    private string Permissions
+    {
+        get => permissions;
+        set
+        {
+            permissions = value;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private bool sandboxTerminal;
+    private bool SandboxTerminal
+    {
+        get => sandboxTerminal;
+        set
+        {
+            sandboxTerminal = value;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private string effort = "Medium";
+    private string Effort
+    {
+        get => effort;
+        set
+        {
+            effort = value;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private Task SendAsync() => SendRequested.InvokeAsync();
+    private Task AbortAsync() => AbortRequested.InvokeAsync();
+    private Task AttachmentRequestedAsync() => AttachmentRequested.InvokeAsync();
+
+    private async Task HandlePromptInput(ChangeEventArgs args)
+    {
+        Prompt = args.Value?.ToString() ?? string.Empty;
+        await PromptChanged.InvokeAsync(Prompt);
+    }
+}

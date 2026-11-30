@@ -945,9 +945,25 @@ public sealed class ModelLibraryService : ILocalModelCatalog, IModelDirectoryCat
             .Select(ExpandDirectory)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var discoveredDirectories = new[]
+        {
+            Path.Combine(userProfile, ".lmstudio", "models"),
+            Path.Combine(userProfile, ".dotllm", "models"),
+            Path.Combine(userProfile, ".cache", "huggingface", "hub"),
+            Path.Combine(userProfile, ".docker", "models"),
+            Path.Combine(userProfile, ".ollama", "models")
+        };
+        foreach (var directory in discoveredDirectories)
+        {
+            if (Directory.Exists(directory))
+                directories.Add(directory);
+        }
+
         if (directories.Count == 0)
             directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "esi-ai", "models"));
-        return directories;
+        return directories.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private static string ExpandDirectory(string directory)

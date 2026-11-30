@@ -5,6 +5,63 @@ html, body {
     overflow: visible !important;
 }
 
+article.content,
+article.content p,
+article.content span,
+article.content label,
+article.content input,
+article.content textarea,
+article.content select {
+    color: #302d28;
+}
+
+.copilot-shell article.content textarea,
+.copilot-shell article.content input,
+.copilot-shell article.content select,
+.copilot-shell .pane-header label,
+.copilot-shell .pane-header input,
+.copilot-shell .pane-header select {
+    color: #eceef3;
+}
+
+.copilot-shell article.content,
+.copilot-shell article.content p,
+.copilot-shell article.content span,
+.copilot-shell article.content label,
+.copilot-shell article.content h1,
+.copilot-shell article.content h2,
+.copilot-shell article.content h3,
+.copilot-shell article.content h4,
+.copilot-shell article.content h5,
+.copilot-shell article.content h6 {
+    color: #eceef3 !important;
+}
+
+.copilot-shell article.copilot-message,
+.copilot-shell article.copilot-message p,
+.copilot-shell article.copilot-message span,
+.copilot-shell .copilot-session-item,
+.copilot-shell .copilot-session-item strong,
+.copilot-shell .copilot-session-item span,
+.copilot-shell .conversation-heading h2 {
+    color: #ffffff !important;
+}
+
+.copilot-shell .conversation-heading .eyebrow {
+    color: #ffffff !important;
+}
+
+article.content h1,
+article.content h2,
+article.content h3,
+article.content h4,
+article.content h5,
+article.content h6,
+article.content .sidebar-heading h1,
+article.content .conversation-heading h2 {
+    color: #302d28;
+}
+
 a, .btn-link {
     color: #006bb7;
 }

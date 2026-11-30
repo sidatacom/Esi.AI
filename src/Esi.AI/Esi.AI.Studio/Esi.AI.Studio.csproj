@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Esi.AI.Studio.Client\Esi.AI.Studio.Client.csproj" />
+    <ProjectReference Include="..\Esi.AI.Copilot\Esi.AI.Copilot.csproj" />
     <ProjectReference Include="..\Esi.AI.Studio.Contracts\Esi.AI.Studio.Contracts.csproj" Watch="false" />
     <ProjectReference Include="..\Esi.AI.Core\Esi.AI.Core.csproj" Watch="false" />
     <ProjectReference Include="..\Esi.AI.Models\Esi.AI.Models.csproj" Watch="false" />

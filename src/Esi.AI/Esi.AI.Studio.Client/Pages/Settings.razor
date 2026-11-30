@@ -131,6 +131,10 @@
             </div>
         </div>
         <p class="settings-note">Für geschützte Repositories benötigt der Modelldownload einen Hugging-Face-Token mit Read-Berechtigung. Der Wert wird lokal gespeichert und nicht ins Repository geschrieben.</p>
+        <label class="field-group" for="model-directories">
+            <span>Lokale Modellverzeichnisse (ein Pfad pro Zeile)</span>
+            <textarea id="model-directories" rows="5" @bind="form.ModelDirectoriesText"></textarea>
+        </label>
         <label class="field-group" for="hugging-face-token">
             <span>Hugging-Face-Token</span>
             <input id="hugging-face-token" type="password" autocomplete="new-password" @bind="form.HuggingFaceToken" placeholder="@(form.HasHuggingFaceToken ? "Gespeicherter Token bleibt unverändert" : "hf_...")" />
@@ -382,11 +386,16 @@
         public string? HuggingFaceToken { get; set; }
         public bool HasHuggingFaceToken { get; private set; }
         public bool ClearHuggingFaceToken { get; set; }
+        public string ModelDirectoriesText { get; set; } = string.Empty;
 
         public ApplicationSettings ToContract() => new(
             Backends.Select(item => item.ToContract()).Concat(legacyInferenceTimeouts).ToArray(),
             ModelLibrary: ModelLibrary with
             {
+                Directories = ModelDirectoriesText
+                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray(),
                 HuggingFaceToken = ClearHuggingFaceToken
                     ? null
                     : string.IsNullOrWhiteSpace(HuggingFaceToken) ? existingHuggingFaceToken : HuggingFaceToken.Trim()
@@ -408,6 +417,7 @@
             HuggingFaceToken = null;
             ClearHuggingFaceToken = false;
             ModelLibrary = settings.ModelLibrary ?? new ModelLibrarySettings();
+            ModelDirectoriesText = string.Join(Environment.NewLine, ModelLibrary.Directories ?? []);
         }
 
         private string? existingHuggingFaceToken;

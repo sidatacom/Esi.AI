@@ -1,0 +1,127 @@
+.copilot-composer {
+    display: grid;
+    gap: .45rem;
+    margin: .75rem;
+    padding: .55rem;
+    border: 1px solid #5b5e66;
+    border-radius: .55rem;
+    background: #25262d;
+    box-shadow: 0 .15rem .5rem rgba(0, 0, 0, .18);
+}
+
+.copilot-composer.active {
+    border-color: #70758a;
+}
+
+.copilot-composer textarea {
+    width: 100%;
+    min-height: 3.5rem;
+    resize: vertical;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #f4f4f5;
+    font: inherit;
+}
+
+.copilot-composer textarea::placeholder {
+    color: #aeb1ba;
+}
+
+.copilot-composer-status {
+    color: #d7d9df;
+    font-size: .75rem;
+}
+
+.copilot-composer-toolbar,
+.copilot-composer-tools,
+.copilot-composer-controls {
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+}
+
+.copilot-composer-toolbar {
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+
+.copilot-composer-controls {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.copilot-icon-button,
+.copilot-abort-button,
+.copilot-send-button,
+.copilot-agent-mode,
+.copilot-model-picker,
+.copilot-effort-picker {
+    min-height: 1.9rem;
+    border: 1px solid transparent;
+    border-radius: .35rem;
+    background: transparent;
+    color: #f4f4f5;
+    font-size: .78rem;
+}
+
+.copilot-icon-button,
+.copilot-abort-button,
+.copilot-send-button {
+    cursor: pointer;
+}
+
+.copilot-icon-button {
+    min-width: 1.9rem;
+    border-color: #555967;
+    font-size: 1.1rem;
+}
+
+.copilot-agent-mode,
+.copilot-model-picker,
+.copilot-effort-picker {
+    max-width: 10rem;
+    border-color: #555967;
+    background: #25262d;
+}
+
+.copilot-model-picker {
+    max-width: 11rem;
+}
+
+.copilot-effort-picker {
+    max-width: 7rem;
+}
+
+.copilot-mode-detail {
+    max-width: 9rem;
+    min-height: 1.9rem;
+    border: 1px solid #555967;
+    border-radius: .35rem;
+    background: #25262d;
+    color: #f4f4f5;
+    font-size: .78rem;
+}
+
+.copilot-sandbox-toggle {
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+    color: #d7d9df;
+    font-size: .72rem;
+}
+
+.copilot-send-button {
+    min-width: 1.9rem;
+    background: #d5d7df;
+    color: #24252b;
+    font-weight: 800;
+}
+
+.copilot-send-button:disabled,
+.copilot-abort-button:disabled,
+.copilot-icon-button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}

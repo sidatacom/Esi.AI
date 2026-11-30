@@ -8,6 +8,7 @@ using Esi.AI.Core.Chat;
 using Esi.AI.Core.ModelLoading;
 using Esi.AI.Models;
 using Esi.AI.PyTorch;
+using Esi.AI.Copilot;
 using Microsoft.EntityFrameworkCore;
 
 namespace Esi.AI.Studio.Services;
@@ -36,7 +37,8 @@ public sealed class DataService(
     IPyTorchTrainingService? pyTorchTrainingService = null,
     IBenchmarkRunPublisher? benchmarkRunPublisher = null,
     InferenceLogService? inferenceLogService = null,
-    ModelConfigurationLoadCoordinator? configurationLoadCoordinator = null) : IDataService
+    ModelConfigurationLoadCoordinator? configurationLoadCoordinator = null,
+    ICopilotSessionService? copilotSessionService = null) : IDataService
 {
     private static readonly SemaphoreSlim localModelMetadataSync = new(1, 1);
     private static readonly JsonSerializerOptions ConfigurationJsonOptions = new(JsonSerializerDefaults.Web)
@@ -52,8 +54,77 @@ public sealed class DataService(
     private readonly IVulkanLogStatusPublisher? effectiveVulkanLogStatusPublisher = vulkanLogStatusPublisher;
     private readonly ModelConfigurationLoadCoordinator effectiveConfigurationLoadCoordinator =
         configurationLoadCoordinator ?? new();
+    private readonly ICopilotSessionService? effectiveCopilotSessionService = copilotSessionService;
     private readonly object openVinoLoadSync = new();
     private CancellationTokenSource? openVinoLoadCancellation;
+
+    #region CopilotSessions
+
+    public Task<CopilotSessionStatus> CopilotSession_CreateAsync(
+        CopilotSessionCreateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotSession_CreateAsync(request, cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    public Task<IReadOnlyList<CopilotSessionStatus>> CopilotSession_ReadAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotSession_ReadAsync(cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    public Task<CopilotSessionStatus?> CopilotSession_ReadAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotSession_ReadAsync(id, cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    public Task<CopilotSessionStatus?> CopilotSession_UpdateAsync(
+        Guid id,
+        CopilotSessionUpdateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotSession_UpdateAsync(id, request, cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    public Task CopilotSession_DeleteAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotSession_DeleteAsync(id, cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    public Task<CopilotAuthStatus> CopilotAuth_ReadAsync(CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotAuth_ReadAsync(cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    public Task<CopilotAuthLoginBeginResult> CopilotAuth_LoginBeginAsync(CopilotAuthLoginBeginRequest request, CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotAuth_LoginBeginAsync(request, cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    public Task<CopilotAuthLoginBeginResult> CopilotAuth_LoginAdvanceAsync(CopilotAuthLoginAdvanceRequest request, CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotAuth_LoginAdvanceAsync(request, cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    public Task<IReadOnlyList<CopilotModelOption>> CopilotModel_ReadAsync(CancellationToken cancellationToken = default)
+    {
+        return effectiveCopilotSessionService?.CopilotModel_ReadAsync(cancellationToken)
+            ?? throw new InvalidOperationException("The Copilot SDK session service is not configured.");
+    }
+
+    #endregion
 
     #region BackendRequirements
 
