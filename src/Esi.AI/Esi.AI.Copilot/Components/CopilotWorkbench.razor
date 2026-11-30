@@ -1,0 +1,821 @@
+@namespace Esi.AI.Copilot
+@rendermode InteractiveAuto
+@implements IAsyncDisposable
+@using BlazorMonaco
+@using BlazorMonaco.Editor
+@using Esi.AI.Models
+@using Esi.AI.Studio.Contracts
+@using Microsoft.JSInterop
+@inject IDataService DataService
+@inject ICopilotSessionEvents CopilotEvents
+@inject IJSRuntime JsRuntime
+
+<div class="copilot-shell" style="@ShellGridStyle">
+    <section class="conversation-pane copilot-conversation-column" aria-label="Copilot conversation">
+        <header class="pane-header conversation-heading">
+            <div>
+                <p class="eyebrow">AGENT CONVERSATION</p>
+                <h2>@(activeSession?.Title ?? "No session")</h2>
+            </div>
+            @if (activeSession is not null)
+            {
+                <button class="delete-button" type="button" @onclick="DeleteSessionAsync" disabled="@isBusy" title="Sitzung löschen">Delete</button>
+            }
+        </header>
+
+        <div class="message-list">
+            @if (activeSession is null)
+            {
+                <div class="conversation-empty">Create a session to start.</div>
+            }
+            else
+            {
+                @foreach (var message in activeSession.Messages)
+                {
+                    <article class="copilot-message @message.Role">
+                        <span class="message-role">@(message.Role == "user" ? "You" : "Copilot")</span>
+                        <p>@message.Content</p>
+                    </article>
+                }
+                @if (activeSession.State == CopilotSessionState.Sending)
+                {
+                    <article class="copilot-message assistant pending">
+                        <span class="message-role">Copilot</span>
+                        <p>@(string.IsNullOrWhiteSpace(streamContent) ? "Thinking..." : streamContent)</p>
+                    </article>
+                }
+            }
+        </div>
+
+        <CopilotComposer Prompt="@prompt"
+                         PromptChanged="value => prompt = value"
+                         Models="copilotModels"
+                         SelectedModel="@selectedCopilotModel"
+                         SelectedModelChanged="value => selectedCopilotModel = value"
+                         IsActive="activeSession is not null"
+                         IsBusy="isBusy"
+                         IsSending="activeSession?.State == CopilotSessionState.Sending"
+                         StatusMessage="@GetComposerStatus()"
+                         SendRequested="SendAsync"
+                         AbortRequested="AbortAsync"
+                         AttachmentRequested="OpenAttachmentMenuAsync" />
+    </section>
+
+    <div class="copilot-splitter copilot-splitter-right"
+         id="copilot-splitter-chat-sessions"
+         role="separator"
+         aria-label="Chat- und Editor-Breite"
+         aria-orientation="vertical"
+         @onpointerdown="BeginResizeRightAsync"></div>
+
+    <section class="editor-pane copilot-editor-column" aria-label="Monaco editor">
+            <header class="pane-header">
+                <label for="copilot-file-name">Datei</label>
+                <input id="copilot-file-name" @bind="fileName" @bind:event="oninput" placeholder="src/Example.cs" />
+                <label for="copilot-language">Sprache</label>
+                <select id="copilot-language" @bind="language">
+                    <option value="csharp">C#</option>
+                    <option value="razor">Razor</option>
+                    <option value="javascript">JavaScript</option>
+                    <option value="typescript">TypeScript</option>
+                    <option value="python">Python</option>
+                    <option value="json">JSON</option>
+                    <option value="markdown">Markdown</option>
+                </select>
+            </header>
+            <div class="monaco-host">
+                <StandaloneCodeEditor @ref="codeEditor"
+                                      Id="copilot-monaco-editor"
+                                      CssClass="copilot-monaco-editor"
+                                      ConstructionOptions="GetEditorOptions" />
+            </div>
+    </section>
+
+    <div class="copilot-splitter copilot-splitter-left"
+         id="copilot-splitter-editor-chat"
+         role="separator"
+         aria-label="Editor- und Sessions-Breite"
+         aria-orientation="vertical"
+         @onpointerdown="BeginResizeLeftAsync"></div>
+
+    <div class="copilot-column copilot-session-column">
+        <CopilotSessionSidebar Sessions="sessions"
+                               ActiveSessionId="activeSession?.Id"
+                               Authenticated="authStatus?.IsAuthenticated == true"
+                               Login="@authStatus?.Login"
+                               IsBusy="isBusy"
+                               LoginFlow="loginFlow"
+                               NewSessionRequested="CreateSessionAsync"
+                               LoginRequested="BeginGitHubLoginAsync"
+                               OpenLoginRequested="OpenGitHubLoginAsync"
+                               AdvanceLoginRequested="AdvanceGitHubLoginAsync"
+                               SessionSelected="SelectSession" />
+    </div>
+</div>
+
+<style>
+    .copilot-shell { display: flex; height: calc(100vh - 4.5rem); min-height: 38rem; background: #1e1f24; color: #d9dbe2; }
+    .copilot-editor-column { order: 1; flex: 1 1 var(--copilot-editor-width, 935px); width: var(--copilot-editor-width, 935px); min-width: 24rem; height: 100%; overflow: hidden; }
+    .copilot-splitter-left { order: 2; }
+    .copilot-conversation-column { order: 3; flex: 1 1 var(--copilot-conversation-width, 430px); min-width: 18rem; height: 100%; overflow: hidden; }
+    .copilot-splitter-right { order: 4; }
+    .copilot-session-column { order: 5; flex: 0 0 var(--copilot-session-width, 248px); width: var(--copilot-session-width, 248px); min-width: 12rem; height: 100%; overflow: hidden; }
+    .copilot-splitter { width: 5px; height: 100%; cursor: col-resize; background: #30313a; touch-action: none; user-select: none; }
+    .copilot-splitter:hover, .copilot-splitter.resizing { background: #6e79ca; }
+    .copilot-shell h1, .copilot-shell h2, .copilot-shell h3, .copilot-shell strong, .copilot-shell p, .copilot-shell label { color: #eceef3; }
+    .copilot-shell article.content span { color: #eceef3; }
+    .pane-header, .composer-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+    .conversation-heading h2 { margin: 0; color: #ffffff !important; }
+    .conversation-heading .eyebrow { color: #ffffff !important; }
+    .editor-pane, .conversation-pane { min-width: 0; height: 100%; overflow: hidden; }
+    .editor-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-right: 1px solid #30313a; }
+    .pane-header { min-height: 4.25rem; border-bottom: 1px solid #30313a; background: #25262d; padding: .75rem 1rem; }
+    .pane-header label, article.content .pane-header label { color: #d5d8e0 !important; font-size: .78rem; font-weight: 700; }
+    .pane-header input, .pane-header select, article.content .pane-header input, article.content .pane-header select { border: 1px solid #555967; background: #202126; color: #eceef3 !important; padding: .55rem; }
+    .pane-header input { min-width: 12rem; }
+    .monaco-host { height: 100%; min-height: 0; overflow: hidden; }
+    #copilot-monaco-editor { width: 100% !important; height: 100% !important; }
+    #copilot-monaco-editor.copilot-monaco-editor { width: 100% !important; height: 100% !important; }
+    .conversation-pane { display: grid; grid-template-rows: auto minmax(10rem, 1fr) auto; min-height: 0; background: #1e1f24; }
+    .conversation-heading { justify-content: space-between; text-align: left; }
+    .delete-button, .abort-button { border: 1px solid #555967; background: #292a31; color: #e6e8ed; padding: .5rem .65rem; cursor: pointer; }
+    .message-list { overflow-y: auto; display: grid; align-content: start; gap: .75rem; padding: 1rem; }
+    .conversation-empty { place-self: center; color: #e0e2e7; }
+    .copilot-message { border-left: 2px solid #6e79ca; background: #25262d; color: #f1f2f5; padding: .75rem; }
+    .copilot-message.assistant { border-left-color: #9a7be3; background: #292a31; }
+    .copilot-message p, article.copilot-message p { white-space: pre-wrap; margin: .35rem 0 0; color: #ffffff !important; }
+    .message-role, article.copilot-message .message-role { color: #ffffff !important; font-size: .72rem; font-weight: 700; text-transform: uppercase; }
+    .pending { opacity: .78; }
+    .status-message { border-top: 1px solid #30313a; color: #b0b4bf; font-size: .82rem; padding: .55rem 1rem; }
+    .composer { display: grid; gap: .65rem; border-top: 1px solid #d9d4ca; padding: .75rem 1rem 1rem; }
+    .composer textarea { width: 100%; resize: vertical; border: 1px solid #d9d4ca; background: white; color: #302d28; padding: .65rem; }
+    .composer-actions { justify-content: flex-end; }
+    .send-button { border: 0; background: #236b70; color: white; padding: .65rem 1rem; font-weight: 700; cursor: pointer; }
+    .send-button:disabled, .new-button:disabled, .delete-button:disabled, .abort-button:disabled { opacity: .55; cursor: not-allowed; }
+    @@media (max-width: 980px) {
+        .copilot-shell { grid-template-columns: minmax(14rem, .75fr) 5px minmax(20rem, 1fr) 5px var(--copilot-session-width, 12rem); height: calc(100vh - 4.5rem); min-height: 38rem; }
+        .copilot-workspace { display: block; border-left: 0; }
+        .editor-pane { border-right: 0; }
+    }
+</style>
+
+@code {
+    private StandaloneCodeEditor? codeEditor;
+    private readonly List<CopilotSessionStatus> sessions = [];
+    private CopilotSessionStatus? activeSession;
+    private string fileName = "src/Example.cs";
+    private string language = "csharp";
+    private string prompt = string.Empty;
+    private string streamContent = string.Empty;
+    private string? statusMessage;
+    private bool isBusy;
+    private bool loginCheckInProgress;
+    private int? resizingSplitter;
+    private double sessionWidth = 248;
+    private double editorWidth = 935;
+    private double conversationWidth = 405;
+    private double resizeStartX;
+    private double resizeStartSessionWidth;
+    private double resizeStartEditorWidth;
+    private double resizeStartConversationWidth;
+
+    private string ShellGridStyle =>
+        $"--copilot-session-width:{sessionWidth}px;--copilot-editor-width:{editorWidth}px;--copilot-conversation-width:{conversationWidth}px;";
+
+    private Task BeginResizeLeftAsync(PointerEventArgs eventArgs) =>
+        BeginResizeAsync(eventArgs, 0);
+
+    private Task BeginResizeRightAsync(PointerEventArgs eventArgs) =>
+        BeginResizeAsync(eventArgs, 1);
+    private CopilotAuthStatus? authStatus;
+    private CopilotAuthLoginBeginResult? loginFlow;
+    private readonly List<CopilotModelOption> copilotModels = [];
+    private string selectedCopilotModel = string.Empty;
+    private readonly List<LocalModel> localModels = [];
+    private string selectedModelSource = "GitHub";
+    private string selectedLocalModelPath = string.Empty;
+    private Guid? localChatId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        CopilotEvents.CopilotSession_Read += HandleSessionsReadAsync;
+        CopilotEvents.CopilotSession_Create += HandleSessionCreateAsync;
+        CopilotEvents.CopilotSession_Update += HandleSessionUpdateAsync;
+        CopilotEvents.CopilotSession_Delete += HandleSessionDeleteAsync;
+        CopilotEvents.CopilotSession_Stream += HandleSessionStreamAsync;
+
+        await RefreshAuthAsync();
+        await RefreshModelsAsync();
+        await RefreshLocalModelsAsync();
+        await RefreshSessionsAsync();
+    }
+
+    private StandaloneEditorConstructionOptions GetEditorOptions(StandaloneCodeEditor editor)
+    {
+        return new StandaloneEditorConstructionOptions
+        {
+            AutomaticLayout = true,
+            Language = language,
+            Value = @"public sealed class Example
+{
+    public string Greeting(string name)
+    {
+        return $""Hello, {name}"";
+    }
+}",
+            Theme = "vs"
+        };
+    }
+
+    private async Task RefreshSessionsAsync()
+    {
+        var loaded = await DataService.CopilotSession_ReadAsync();
+        sessions.Clear();
+        sessions.AddRange(loaded);
+        activeSession = activeSession is null
+            ? sessions.FirstOrDefault()
+            : sessions.FirstOrDefault(session => session.Id == activeSession.Id);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private Task OnModelSourceChangedAsync()
+    {
+        if (selectedModelSource == "Local")
+        {
+            statusMessage = null;
+        }
+        else
+        {
+            statusMessage = authStatus?.StatusMessage;
+            _ = RefreshModelsAsync();
+        }
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RefreshAuthAsync()
+    {
+        try
+        {
+            authStatus = await DataService.CopilotAuth_ReadAsync();
+        }
+        catch (Exception exception)
+        {
+            statusMessage = $"GitHub-Status konnte nicht gelesen werden: {exception.Message}";
+        }
+    }
+
+    private async Task RefreshModelsAsync()
+    {
+        if (selectedModelSource == "Local")
+            return;
+
+        try
+        {
+            var models = await DataService.CopilotModel_ReadAsync();
+            copilotModels.Clear();
+            copilotModels.AddRange(models);
+            if (string.IsNullOrWhiteSpace(selectedCopilotModel) ||
+                !copilotModels.Any(model => model.Id == selectedCopilotModel))
+                selectedCopilotModel = copilotModels.FirstOrDefault()?.Id ?? string.Empty;
+        }
+        catch (Exception exception)
+        {
+            copilotModels.Clear();
+            copilotModels.Add(new CopilotModelOption("mai-code-2", "MAI Code 2", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("mai-code-2-flash", "MAI Code 2 Flash", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("claude-haiku-5.5", "Claude Haiku 5.5", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("claude-opus-5.5", "Claude Opus 5.5", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("claude-sonnet-5.5", "Claude Sonnet 5.5", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("gemini-4-argon", "Gemini 4 Argon", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("gemini-4-carbon", "Gemini 4 Carbon", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("gemini-4-hydrogen", "Gemini 4 Hydrogen", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("gemini-4-neon", "Gemini 4 Neon", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("gpt-6.2-astra", "GPT 6.2 Astra", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("gpt-6.2-sol", "GPT 6.2 Sol", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("gpt-6.1-terra", "GPT 6.1 Terra", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("gpt-6-luna", "GPT 6 Luna", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("grok-4.7", "Grok 4.7", "GitHub Copilot"));
+            copilotModels.Add(new CopilotModelOption("kimi-k3", "Kimi K3", "GitHub Copilot"));
+            selectedCopilotModel = "mai-code-2";
+            statusMessage = $"GitHub-Modellliste: {exception.Message}";
+        }
+    }
+
+    private async Task RefreshLocalModelsAsync()
+    {
+        var models = (await DataService.LocalModel_ReadAsync()).ToList();
+
+        foreach (var directory in await DataService.ModelDirectory_ReadAsync())
+        {
+            if (!System.IO.Directory.Exists(directory))
+                continue;
+
+            foreach (var gguf in System.IO.Directory.EnumerateFiles(directory, "*.gguf", System.IO.SearchOption.AllDirectories))
+            {
+                if (System.IO.Path.GetFileName(gguf).StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (models.Any(model => string.Equals(model.Path, gguf, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var file = new System.IO.FileInfo(gguf);
+                models.Add(new LocalModel(
+                    file.Name,
+                    file.FullName,
+                    file.Length,
+                    file.LastWriteTimeUtc,
+                    ReferenceModelFormat.Gguf,
+                    [ConfigurationBackend.Llama]));
+            }
+
+            foreach (var marker in System.IO.Directory.EnumerateFiles(directory, "openvino_language_model.xml", System.IO.SearchOption.AllDirectories)
+                .Concat(System.IO.Directory.EnumerateFiles(directory, "openvino_model.xml", System.IO.SearchOption.AllDirectories)))
+            {
+                var modelDirectory = System.IO.Path.GetDirectoryName(marker);
+                if (string.IsNullOrWhiteSpace(modelDirectory) ||
+                    models.Any(model => string.Equals(model.Path, modelDirectory, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var files = System.IO.Directory.EnumerateFiles(modelDirectory, "*", System.IO.SearchOption.AllDirectories).ToArray();
+                var totalSize = files.Aggregate(0UL, (sum, path) => sum + checked((ulong)new System.IO.FileInfo(path).Length));
+                var size = checked((long)Math.Min(totalSize, (ulong)long.MaxValue));
+                models.Add(new LocalModel(
+                    System.IO.Path.GetFileName(modelDirectory),
+                    modelDirectory,
+                    size,
+                    files.Length == 0 ? System.IO.File.GetLastWriteTimeUtc(modelDirectory) : files.Max(System.IO.File.GetLastWriteTimeUtc),
+                    ReferenceModelFormat.OpenVinoIr,
+                    [ConfigurationBackend.OpenVino]));
+            }
+
+            foreach (var config in System.IO.Directory.EnumerateFiles(directory, "config.json", System.IO.SearchOption.AllDirectories))
+            {
+                var modelDirectory = System.IO.Path.GetDirectoryName(config);
+                if (string.IsNullOrWhiteSpace(modelDirectory) ||
+                    !System.IO.Directory.EnumerateFiles(modelDirectory, "*.safetensors", System.IO.SearchOption.AllDirectories).Any() ||
+                    models.Any(model => string.Equals(model.Path, modelDirectory, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var files = System.IO.Directory.EnumerateFiles(modelDirectory, "*", System.IO.SearchOption.AllDirectories).ToArray();
+                var totalSize = files.Aggregate(0UL, (sum, path) => sum + checked((ulong)new System.IO.FileInfo(path).Length));
+                var size = checked((long)Math.Min(totalSize, (ulong)long.MaxValue));
+                models.Add(new LocalModel(
+                    System.IO.Path.GetFileName(modelDirectory),
+                    modelDirectory,
+                    size,
+                    files.Length == 0 ? System.IO.File.GetLastWriteTimeUtc(modelDirectory) : files.Max(System.IO.File.GetLastWriteTimeUtc),
+                    ReferenceModelFormat.Transformers,
+                    [ConfigurationBackend.Vllm]));
+            }
+        }
+
+        localModels.Clear();
+        localModels.AddRange(models);
+
+        var loadedStatus = await DataService.LoadedModel_ReadAsync();
+        foreach (var loaded in loadedStatus.LoadedModels.Where(model => model.IsModelLoaded))
+        {
+            if (localModels.Any(model => string.Equals(model.Path, loaded.ModelPath, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            localModels.Add(new LocalModel(
+                Path.GetFileName(loaded.ModelPath),
+                loaded.ModelPath,
+                checked((long)Math.Min(loaded.ModelSizeInBytes, (ulong)long.MaxValue)),
+                DateTime.UtcNow,
+                loaded.Backend == ConfigurationBackend.OpenVino
+                    ? ReferenceModelFormat.OpenVinoIr
+                    : loaded.Backend == ConfigurationBackend.Vllm
+                        ? ReferenceModelFormat.Transformers
+                        : ReferenceModelFormat.Gguf,
+                [loaded.Backend]));
+        }
+
+        selectedLocalModelPath = localModels.FirstOrDefault()?.Path ?? string.Empty;
+    }
+
+    private async Task BeginResizeAsync(PointerEventArgs eventArgs, int splitter)
+    {
+        resizingSplitter = splitter;
+        resizeStartX = eventArgs.ClientX;
+        resizeStartSessionWidth = sessionWidth;
+        resizeStartEditorWidth = editorWidth;
+        resizeStartConversationWidth = conversationWidth;
+
+        var splitterId = splitter == 0
+            ? "copilot-splitter-editor-chat"
+            : "copilot-splitter-chat-sessions";
+        var script = $$"""
+            (() => {
+                const splitter = document.getElementById('{{splitterId}}');
+                const shell = splitter?.closest('.copilot-shell');
+                if (!splitter || !shell) return;
+                const startX = {{eventArgs.ClientX.ToString(System.Globalization.CultureInfo.InvariantCulture)}};
+                const styles = getComputedStyle(shell);
+                const startEditor = parseFloat(styles.getPropertyValue('--copilot-editor-width')) || {{editorWidth.ToString(System.Globalization.CultureInfo.InvariantCulture)}};
+                const startChat = parseFloat(styles.getPropertyValue('--copilot-conversation-width')) || {{conversationWidth.ToString(System.Globalization.CultureInfo.InvariantCulture)}};
+                const startSession = parseFloat(styles.getPropertyValue('--copilot-session-width')) || {{sessionWidth.ToString(System.Globalization.CultureInfo.InvariantCulture)}};
+                const splitterIndex = {{splitter}};
+                const move = event => {
+                    const delta = event.clientX - startX;
+                    if (splitterIndex === 0) {
+                        const editor = Math.min(1600, Math.max(420, startEditor + delta));
+                        const chat = Math.min(900, Math.max(260, startChat - delta));
+                        shell.style.setProperty('--copilot-editor-width', editor + 'px');
+                        shell.style.setProperty('--copilot-conversation-width', chat + 'px');
+                    } else {
+                        const chat = Math.min(900, Math.max(260, startChat + delta));
+                        const session = Math.min(420, Math.max(180, startSession - delta));
+                        shell.style.setProperty('--copilot-conversation-width', chat + 'px');
+                        shell.style.setProperty('--copilot-session-width', session + 'px');
+                    }
+                };
+                const end = () => {
+                    window.removeEventListener('pointermove', move);
+                    window.removeEventListener('pointerup', end);
+                    window.removeEventListener('pointercancel', end);
+                };
+                window.addEventListener('pointermove', move);
+                window.addEventListener('pointerup', end);
+                window.addEventListener('pointercancel', end);
+            })();
+            """;
+        await JsRuntime.InvokeVoidAsync("eval", script);
+    }
+
+    private Task HandlePointerMoveAsync(PointerEventArgs eventArgs)
+    {
+        if (resizingSplitter is null)
+            return Task.CompletedTask;
+
+        var delta = eventArgs.ClientX - resizeStartX;
+        if (resizingSplitter == 0)
+        {
+            editorWidth = Math.Clamp(resizeStartEditorWidth + delta, 420, 1600);
+            conversationWidth = Math.Clamp(resizeStartConversationWidth - delta, 260, 900);
+        }
+        else
+        {
+            sessionWidth = Math.Clamp(resizeStartSessionWidth - delta, 180, 420);
+            conversationWidth = Math.Clamp(resizeStartConversationWidth + delta, 260, 900);
+        }
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private Task EndResizeAsync(PointerEventArgs eventArgs)
+    {
+        resizingSplitter = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task BeginGitHubLoginAsync()
+    {
+        if (loginCheckInProgress)
+            return;
+        isBusy = true;
+        statusMessage = null;
+        try
+        {
+            loginFlow = await DataService.CopilotAuth_LoginBeginAsync(new CopilotAuthLoginBeginRequest("github.com"));
+        }
+        catch (Exception exception)
+        {
+            statusMessage = $"GitHub-Anmeldung konnte nicht gestartet werden: {exception.Message}";
+        }
+        finally
+        {
+            loginCheckInProgress = false;
+            isBusy = false;
+        }
+    }
+
+    private async Task OpenGitHubLoginAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(loginFlow?.VerificationUri))
+            await JsRuntime.InvokeVoidAsync("open", loginFlow.VerificationUri, "_blank");
+    }
+
+    private async Task AdvanceGitHubLoginAsync()
+    {
+        if (loginFlow is null || loginCheckInProgress)
+            return;
+
+        loginCheckInProgress = true;
+        isBusy = true;
+        try
+        {
+            loginFlow = await DataService.CopilotAuth_LoginAdvanceAsync(new CopilotAuthLoginAdvanceRequest(loginFlow.FlowId));
+            if (loginFlow.Kind is "success" or "authenticated")
+            {
+                loginFlow = null;
+                await RefreshAuthAsync();
+                await RefreshModelsAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            statusMessage = $"GitHub-Anmeldung konnte nicht abgeschlossen werden: {exception.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task CreateSessionAsync()
+    {
+        isBusy = true;
+        statusMessage = null;
+        try
+        {
+            activeSession = await DataService.CopilotSession_CreateAsync(
+                new CopilotSessionCreateRequest(
+                    $"Copilot session {sessions.Count + 1}",
+                    string.IsNullOrWhiteSpace(selectedCopilotModel) ? null : selectedCopilotModel,
+                    null,
+                    selectedModelSource));
+            await RefreshSessionsAsync();
+        }
+        catch (Exception exception)
+        {
+            statusMessage = $"Copilot could not start: {exception.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task SelectSession(Guid id)
+    {
+        activeSession = await DataService.CopilotSession_ReadAsync(id);
+        streamContent = string.Empty;
+        statusMessage = null;
+    }
+
+    private async Task<string?> GetSelectedTextAsync()
+    {
+        if (codeEditor is null)
+            return null;
+
+        var selection = await codeEditor.GetSelection();
+        var model = await codeEditor.GetModel();
+        if (selection is null || model is null)
+            return null;
+
+        var range = new BlazorMonaco.Range(
+            selection.StartLineNumber,
+            selection.StartColumn,
+            selection.EndLineNumber,
+            selection.EndColumn);
+        var selectedText = await model.GetValueInRange(range, null);
+        return string.IsNullOrWhiteSpace(selectedText) ? null : selectedText;
+    }
+
+    private async Task SendAsync()
+    {
+        if (activeSession is null)
+        {
+            activeSession = await DataService.CopilotSession_CreateAsync(
+                new CopilotSessionCreateRequest(
+                    $"Copilot session {sessions.Count + 1}",
+                    string.IsNullOrWhiteSpace(selectedCopilotModel) ? null : selectedCopilotModel,
+                    null,
+                    selectedModelSource));
+            await RefreshSessionsAsync();
+        }
+
+        isBusy = true;
+        streamContent = string.Empty;
+        statusMessage = null;
+        try
+        {
+            var editorContent = codeEditor is null ? null : await codeEditor.GetValue();
+            var selection = await GetSelectedTextAsync();
+            if (selectedModelSource == "Local")
+            {
+                await SendLocalAsync(prompt, fileName, language, editorContent, selection);
+                prompt = string.Empty;
+            }
+            else
+            {
+            var status = await DataService.CopilotSession_UpdateAsync(
+                activeSession.Id,
+                new CopilotSessionUpdateRequest(
+                    CopilotSessionUpdateAction.Send,
+                    prompt,
+                    fileName,
+                    language,
+                    editorContent,
+                    selection));
+            if (status is not null)
+                activeSession = status;
+            prompt = string.Empty;
+            }
+        }
+        catch (Exception exception)
+        {
+            statusMessage = $"Copilot request failed: {exception.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task SendLocalAsync(
+        string userPrompt,
+        string fileName,
+        string language,
+        string? editorContent,
+        string? selection)
+    {
+        if (string.IsNullOrWhiteSpace(selectedLocalModelPath))
+        {
+            statusMessage = "Waehle ein lokales Esi.AI-Modell aus.";
+            return;
+        }
+
+        if (localChatId is null)
+        {
+            var chat = await DataService.Chat_CreateAsync(new CreateChatRequest($"Copilot local session {sessions.Count + 1}"));
+            localChatId = chat.Id;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var messages = activeSession!.Messages.Append(new CopilotSessionMessage("user", userPrompt.Trim(), now)).ToArray();
+        activeSession = activeSession with
+        {
+            State = CopilotSessionState.Sending,
+            Error = null,
+            Messages = messages,
+            UpdatedAtUtc = now
+        };
+
+        var localPrompt = CopilotPromptBuilder.Build(userPrompt, fileName, language, editorContent, selection);
+        var selectedLocalModel = localModels.FirstOrDefault(model =>
+            string.Equals(model.Path, selectedLocalModelPath, StringComparison.OrdinalIgnoreCase));
+        var localBackend = selectedLocalModel?.Format switch
+        {
+            ReferenceModelFormat.OpenVinoIr => "OpenVINO",
+            ReferenceModelFormat.Transformers => "vLLM",
+            _ => "Vulkan"
+        };
+        await foreach (var update in DataService.Chat_UpdateStreamAsync(
+            localChatId.Value,
+            new ChatExchangeRequest(localPrompt, selectedLocalModelPath, localBackend)))
+        {
+            if (!update.IsCompleted)
+            {
+                streamContent += update.Delta;
+                await InvokeAsync(StateHasChanged);
+            }
+            else
+            {
+                var completedMessages = activeSession.Messages
+                    .Append(new CopilotSessionMessage(
+                        "assistant",
+                        string.IsNullOrWhiteSpace(streamContent) ? update.Chat?.Messages.LastOrDefault(message => message.Role == "assistant")?.Content ?? string.Empty : streamContent,
+                        DateTimeOffset.UtcNow))
+                    .ToArray();
+                activeSession = activeSession with
+                {
+                    State = CopilotSessionState.Completed,
+                    Messages = completedMessages,
+                    UpdatedAtUtc = DateTimeOffset.UtcNow
+                };
+                streamContent = string.Empty;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private async Task AbortAsync()
+    {
+        if (activeSession is null)
+            return;
+
+        isBusy = true;
+        try
+        {
+            activeSession = await DataService.CopilotSession_UpdateAsync(
+                activeSession.Id,
+                new CopilotSessionUpdateRequest(CopilotSessionUpdateAction.Abort));
+        }
+        catch (Exception exception)
+        {
+            statusMessage = $"Copilot abort failed: {exception.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private string? GetComposerStatus()
+    {
+        if (!string.IsNullOrWhiteSpace(statusMessage))
+            return statusMessage;
+        var error = activeSession?.Error;
+        if (error?.Contains("not authorized", StringComparison.OrdinalIgnoreCase) == true ||
+            error?.Contains("unauthorized", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return "GitHub Copilot CLI ist fuer Enterprise sidatacomgmbh deaktiviert und dir fehlt der Copilot-Seat. Luna bleibt erst verfuegbar, wenn die Organisation Copilot CLI aktiviert und dir einen Seat zuweist.";
+        }
+        return error;
+    }
+
+    private Task OpenAttachmentMenuAsync()
+    {
+        statusMessage = "Anhänge: Dateien, Ordner, GitHub-Issues, Bilder und Screenshots.";
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task DeleteSessionAsync()
+    {
+        if (activeSession is null)
+            return;
+
+        isBusy = true;
+        try
+        {
+            await DataService.CopilotSession_DeleteAsync(activeSession.Id);
+            await RefreshSessionsAsync();
+        }
+        catch (Exception exception)
+        {
+            statusMessage = $"Copilot session could not be deleted: {exception.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private Task HandleSessionsReadAsync(IReadOnlyList<CopilotSessionStatus> statuses)
+    {
+        sessions.Clear();
+        sessions.AddRange(statuses);
+        if (activeSession is not null)
+            activeSession = statuses.FirstOrDefault(session => session.Id == activeSession.Id);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private Task HandleSessionCreateAsync(CopilotSessionStatus status)
+    {
+        var index = sessions.FindIndex(session => session.Id == status.Id);
+        if (index >= 0)
+            sessions[index] = status;
+        else
+            sessions.Add(status);
+        activeSession ??= status;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private Task HandleSessionUpdateAsync(CopilotSessionStatus status)
+    {
+        var index = sessions.FindIndex(session => session.Id == status.Id);
+        if (index >= 0)
+            sessions[index] = status;
+        else
+            sessions.Add(status);
+        if (activeSession?.Id == status.Id)
+        {
+            activeSession = status;
+            if (status.State != CopilotSessionState.Sending)
+                streamContent = string.Empty;
+        }
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private Task HandleSessionDeleteAsync(CopilotSessionStatus status)
+    {
+        sessions.RemoveAll(session => session.Id == status.Id);
+        if (activeSession?.Id == status.Id)
+            activeSession = sessions.FirstOrDefault();
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private Task HandleSessionStreamAsync(CopilotSessionStreamUpdate update)
+    {
+        if (activeSession?.Id != update.SessionId)
+            return Task.CompletedTask;
+
+        if (!update.IsCompleted)
+            streamContent += update.Delta;
+        else
+            streamContent = string.Empty;
+        if (update.Session is not null)
+            activeSession = update.Session;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        CopilotEvents.CopilotSession_Read -= HandleSessionsReadAsync;
+        CopilotEvents.CopilotSession_Create -= HandleSessionCreateAsync;
+        CopilotEvents.CopilotSession_Update -= HandleSessionUpdateAsync;
+        CopilotEvents.CopilotSession_Delete -= HandleSessionDeleteAsync;
+        CopilotEvents.CopilotSession_Stream -= HandleSessionStreamAsync;
+        await ValueTask.CompletedTask;
+    }
+}

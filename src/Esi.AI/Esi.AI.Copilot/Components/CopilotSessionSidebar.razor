@@ -1,0 +1,82 @@
+@namespace Esi.AI.Copilot
+@using Esi.AI.Models
+
+<aside class="copilot-session-sidebar" aria-label="Copilot sessions">
+    <header class="copilot-session-header">
+        <div>
+            <span class="copilot-session-kicker">COPILOT</span>
+            <h1>Sessions</h1>
+        </div>
+        <button type="button"
+                class="copilot-session-new"
+                title="Neue Copilot-Sitzung"
+                @onclick="NewSessionRequested"
+                disabled="@IsBusy">+</button>
+    </header>
+
+    <section class="copilot-auth-panel" aria-label="GitHub account">
+        <div class="copilot-auth-status @(Authenticated ? "authenticated" : "")">
+            @(Authenticated ? (string.IsNullOrWhiteSpace(Login) ? "GitHub: angemeldet" : $"GitHub: {Login}") : "GitHub: nicht angemeldet")
+        </div>
+        @if (LoginFlow is not null)
+        {
+            <div class="copilot-device-login">
+                @if (!string.IsNullOrWhiteSpace(LoginFlow.UserCode))
+                {
+                    <strong>@LoginFlow.UserCode</strong>
+                }
+                @if (!string.IsNullOrWhiteSpace(LoginFlow.VerificationUri))
+                {
+                    <button type="button" @onclick="OpenLoginRequested" disabled="@IsBusy">GitHub öffnen</button>
+                    <button type="button" @onclick="AdvanceLoginRequested" disabled="@IsBusy">Login prüfen</button>
+                }
+                @if (!string.IsNullOrWhiteSpace(LoginFlow.Message))
+                {
+                    <span>@LoginFlow.Message</span>
+                }
+            </div>
+        }
+        else
+        {
+            <button type="button"
+                    class="copilot-account-button"
+                    @onclick="LoginRequested"
+                    disabled="@IsBusy">
+                @(Authenticated ? "Konto wechseln" : "Mit GitHub anmelden")
+            </button>
+        }
+    </section>
+
+    <nav class="copilot-session-list" aria-label="Copilot-Sitzungen">
+        @if (Sessions.Count == 0)
+        {
+            <div class="copilot-session-empty">Keine Sitzung</div>
+        }
+        else
+        {
+            @foreach (var session in Sessions)
+            {
+                <button type="button"
+                        class="copilot-session-item @(ActiveSessionId == session.Id ? "active" : "")"
+                        @onclick="() => SessionSelected.InvokeAsync(session.Id)">
+                    <strong>@session.Title</strong>
+                    <span>@session.State · @session.Messages.Count</span>
+                </button>
+            }
+        }
+    </nav>
+</aside>
+
+@code {
+    [Parameter] public IReadOnlyList<CopilotSessionStatus> Sessions { get; set; } = [];
+    [Parameter] public Guid? ActiveSessionId { get; set; }
+    [Parameter] public bool Authenticated { get; set; }
+    [Parameter] public string? Login { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public CopilotAuthLoginBeginResult? LoginFlow { get; set; }
+    [Parameter] public EventCallback NewSessionRequested { get; set; }
+    [Parameter] public EventCallback LoginRequested { get; set; }
+    [Parameter] public EventCallback OpenLoginRequested { get; set; }
+    [Parameter] public EventCallback AdvanceLoginRequested { get; set; }
+    [Parameter] public EventCallback<Guid> SessionSelected { get; set; }
+}

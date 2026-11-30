@@ -42,6 +42,8 @@ public sealed class LocalModelScanner : ILocalModelScanner
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var file = new FileInfo(path);
+                if (file.Name.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (!referencedFiles.Contains(file.FullName))
                     models.TryAdd(file.FullName, new LocalModelInfo(file.Name, file.FullName, file.Length, file.LastWriteTimeUtc));
             }

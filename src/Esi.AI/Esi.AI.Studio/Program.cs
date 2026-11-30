@@ -15,6 +15,7 @@ using Esi.AI.Studio.Contracts;
 using Esi.AI.Core.ModelLoading;
 using Esi.AI.Models;
 using Esi.AI.PyTorch;
+using Esi.AI.Copilot;
 using Esi.AI.Workflow;
 using Microsoft.FluentUI.AspNetCore.Components;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -214,6 +215,10 @@ builder.Services.AddSingleton<IBenchmarkRunPublisher, SignalRBenchmarkRunPublish
 builder.Services.AddSingleton<IInferenceLogPublisher, SignalRInferenceLogPublisher>();
 builder.Services.AddSingleton<InferenceLogService>();
 builder.Services.AddScoped<IInferenceLogEvents, ServerInferenceLogEvents>();
+builder.Services.AddSingleton<CopilotSessionService>();
+builder.Services.AddSingleton<ICopilotSessionPublisher, SignalRCopilotSessionPublisher>();
+builder.Services.AddSingleton<ICopilotSessionService>(services => services.GetRequiredService<CopilotSessionService>());
+builder.Services.AddSingleton<ICopilotSessionEvents>(services => services.GetRequiredService<CopilotSessionService>());
 builder.Services.AddHttpClient("HuggingFace", client =>
 {
     client.BaseAddress = new Uri("https://huggingface.co/");
@@ -285,7 +290,9 @@ app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()
-    .AddAdditionalAssemblies(typeof(Esi.AI.Studio.Client._Imports).Assembly);
+    .AddAdditionalAssemblies(
+        typeof(Esi.AI.Studio.Client._Imports).Assembly,
+        typeof(Esi.AI.Copilot.Copilot).Assembly);
 app.MapHub<DataHub>("/hubs/data");
 
 // Add additional endpoints required by the Identity /Account Razor components.

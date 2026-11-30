@@ -1,0 +1,120 @@
+.copilot-session-sidebar {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    min-width: 0;
+    height: 100%;
+    border-right: 1px solid #30313a;
+    background: #202126;
+    color: #d9dbe2;
+}
+
+.copilot-session-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 4.25rem;
+    padding: .75rem;
+    border-bottom: 1px solid #30313a;
+}
+
+.copilot-session-header h1 {
+    margin: 0;
+    color: #ffffff;
+    font-size: 1.15rem;
+}
+
+.copilot-session-kicker {
+    color: #9aa0ad;
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+}
+
+.copilot-session-new {
+    width: 1.9rem;
+    height: 1.9rem;
+    border: 1px solid #555967;
+    border-radius: .35rem;
+    background: #292a31;
+    color: #eceef3;
+    cursor: pointer;
+}
+
+.copilot-auth-panel {
+    display: grid;
+    gap: .5rem;
+    padding: .75rem;
+    border-bottom: 1px solid #30313a;
+}
+
+.copilot-auth-status {
+    color: #eceef3;
+    font-size: .78rem;
+}
+
+.copilot-auth-status.authenticated {
+    color: #73b99d;
+}
+
+.copilot-account-button,
+.copilot-device-login button {
+    min-height: 2rem;
+    border: 1px solid #555967;
+    border-radius: .35rem;
+    background: #292a31;
+    color: #e6e8ed;
+    cursor: pointer;
+}
+
+.copilot-device-login {
+    display: grid;
+    gap: .4rem;
+}
+
+.copilot-device-login strong {
+    color: #dce2ff;
+    letter-spacing: .12em;
+}
+
+.copilot-device-login span {
+    color: #b0b4bf;
+    font-size: .75rem;
+}
+
+.copilot-session-list {
+    display: grid;
+    align-content: start;
+    gap: .2rem;
+    overflow-y: auto;
+    padding: .45rem;
+}
+
+.copilot-session-empty {
+    padding: .75rem;
+    color: #d5d8e0;
+    font-size: .78rem;
+}
+
+.copilot-session-item {
+    display: grid;
+    gap: .2rem;
+    width: 100%;
+    border: 0;
+    border-left: 2px solid transparent;
+    border-radius: .25rem;
+    background: transparent;
+    color: #d9dbe2;
+    padding: .65rem .55rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.copilot-session-item span {
+    color: #f1f2f5 !important;
+    font-size: .72rem;
+}
+
+.copilot-session-item.active {
+    border-left-color: #6e79ca;
+    background: #2b2c34;
+}

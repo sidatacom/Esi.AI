@@ -42,6 +42,33 @@ public sealed class DataHub(
 
     public Task<IReadOnlyList<ModelSettings>> ModelSettings_Read() => dataService.ModelSettings_ReadAsync(Context.ConnectionAborted);
 
+    public Task<CopilotSessionStatus> CopilotSession_Create(CopilotSessionCreateRequest request) =>
+        dataService.CopilotSession_CreateAsync(request, Context.ConnectionAborted);
+
+    public Task<IReadOnlyList<CopilotSessionStatus>> CopilotSession_Read() =>
+        dataService.CopilotSession_ReadAsync(Context.ConnectionAborted);
+
+    public Task<CopilotSessionStatus?> CopilotSession_ReadById(Guid id) =>
+        dataService.CopilotSession_ReadAsync(id, Context.ConnectionAborted);
+
+    public Task<CopilotSessionStatus?> CopilotSession_Update(Guid id, CopilotSessionUpdateRequest request) =>
+        dataService.CopilotSession_UpdateAsync(id, request, Context.ConnectionAborted);
+
+    public Task CopilotSession_Delete(Guid id) =>
+        dataService.CopilotSession_DeleteAsync(id, Context.ConnectionAborted);
+
+    public Task<CopilotAuthStatus> CopilotAuth_Read() =>
+        dataService.CopilotAuth_ReadAsync(Context.ConnectionAborted);
+
+    public Task<CopilotAuthLoginBeginResult> CopilotAuth_LoginBegin(CopilotAuthLoginBeginRequest request) =>
+        dataService.CopilotAuth_LoginBeginAsync(request, Context.ConnectionAborted);
+
+    public Task<CopilotAuthLoginBeginResult> CopilotAuth_LoginAdvance(CopilotAuthLoginAdvanceRequest request) =>
+        dataService.CopilotAuth_LoginAdvanceAsync(request, Context.ConnectionAborted);
+
+    public Task<IReadOnlyList<CopilotModelOption>> CopilotModel_Read() =>
+        dataService.CopilotModel_ReadAsync(Context.ConnectionAborted);
+
     public Task<IReadOnlyList<FlowDefinition>> FlowDefinition_Read() =>
         dataService.FlowDefinition_ReadAsync(Context.ConnectionAborted);
 
