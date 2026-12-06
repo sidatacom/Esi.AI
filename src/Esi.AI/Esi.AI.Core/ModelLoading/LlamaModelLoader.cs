@@ -152,9 +152,7 @@ public sealed class LlamaModelLoader : IDisposable
                 Devices = backendDevices,
                 SeqMax = advanced.SeqMax,
                 RecurrentRollbackSnapshots = advanced.RecurrentRollbackSnapshots,
-                UseMemorymap = advanced.UseMemorymap,
-                UseDirectIO = advanced.UseDirectIO,
-                UseMemoryLock = advanced.UseMemoryLock,
+                LoadMode = ResolveLoadMode(advanced.UseMemorymap, advanced.UseDirectIO, advanced.UseMemoryLock),
                 Threads = advanced.Threads,
                 BatchThreads = advanced.BatchThreads,
                 BatchSize = advanced.BatchSize,
@@ -296,7 +294,7 @@ public sealed class LlamaModelLoader : IDisposable
     private static int GetVulkanDeviceIndex(string deviceName) =>
         int.TryParse(deviceName.TrimStart("Vulkan".ToCharArray()), out var index) ? index : int.MaxValue;
 
-    private static IReadOnlyList<string> ResolveBackendDevices(string backend, IReadOnlyList<string>? requestedDevices)
+    private static List<string> ResolveBackendDevices(string backend, IReadOnlyList<string>? requestedDevices)
     {
         if (requestedDevices is not { Count: > 0 })
             return [];
@@ -310,8 +308,15 @@ public sealed class LlamaModelLoader : IDisposable
         var prefix = backend.Trim().ToUpperInvariant();
         return requestedDevices
             .Select(device => ResolveBackendDeviceAlias(prefix, device, availableDevices))
-            .ToArray();
+            .ToList();
     }
+
+    private static LLamaLoadMode ResolveLoadMode(bool useMemorymap, bool useDirectIo, bool useMemoryLock) =>
+        useDirectIo ? LLamaLoadMode.DirectIO :
+        useMemoryLock && useMemorymap ? LLamaLoadMode.MemoryMapAndLock :
+        useMemoryLock ? LLamaLoadMode.MemoryLock :
+        useMemorymap ? LLamaLoadMode.MemoryMap :
+        LLamaLoadMode.None;
 
     private static string ResolveBackendDeviceAlias(string backend, string device, IReadOnlySet<string> availableDevices)
     {
@@ -415,7 +420,7 @@ public sealed class LlamaModelLoader : IDisposable
 
             devices.Add(new DeviceStatus(
                 name,
-                Marshal.PtrToStringAnsi(NativeApi.ggml_backend_dev_description(device)),
+                name,
                 0,
                 null,
                 prefix is "CUDA" ? "NVIDIA" : "Intel",
