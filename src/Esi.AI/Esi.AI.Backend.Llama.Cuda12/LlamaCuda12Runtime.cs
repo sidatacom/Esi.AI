@@ -153,9 +153,7 @@ public sealed class LlamaCuda12Runtime : IBackendRuntime
                 SplitMode = GPUSplitMode.Layer,
                 SeqMax = advanced.SeqMax,
                 RecurrentRollbackSnapshots = advanced.RecurrentRollbackSnapshots,
-                UseMemorymap = advanced.UseMemorymap,
-                UseDirectIO = advanced.UseDirectIO,
-                UseMemoryLock = advanced.UseMemoryLock,
+                LoadMode = ResolveLoadMode(advanced.UseMemorymap, advanced.UseDirectIO, advanced.UseMemoryLock),
                 Threads = advanced.Threads,
                 BatchThreads = advanced.BatchThreads,
                 BatchSize = advanced.BatchSize,
@@ -381,7 +379,7 @@ public sealed class LlamaCuda12Runtime : IBackendRuntime
         }
     }
 
-    private static IReadOnlyList<string> ResolveCudaDevices(IReadOnlyList<string>? requestedDevices)
+    private static List<string> ResolveCudaDevices(IReadOnlyList<string>? requestedDevices)
     {
         if (requestedDevices is not { Count: > 0 })
             return [];
@@ -395,8 +393,15 @@ public sealed class LlamaCuda12Runtime : IBackendRuntime
         if (unavailable.Length > 0)
             throw new ArgumentException($"CUDA device(s) were not found: {string.Join(", ", unavailable)}.", nameof(requestedDevices));
 
-        return requestedDevices;
+        return requestedDevices.ToList();
     }
+
+    private static LLamaLoadMode ResolveLoadMode(bool useMemorymap, bool useDirectIo, bool useMemoryLock) =>
+        useDirectIo ? LLamaLoadMode.DirectIO :
+        useMemoryLock && useMemorymap ? LLamaLoadMode.MemoryMapAndLock :
+        useMemoryLock ? LLamaLoadMode.MemoryLock :
+        useMemorymap ? LLamaLoadMode.MemoryMap :
+        LLamaLoadMode.None;
 
     private IReadOnlyList<DeviceStatus> GetCudaDevices()
     {
@@ -420,7 +425,7 @@ public sealed class LlamaCuda12Runtime : IBackendRuntime
             if (string.IsNullOrWhiteSpace(name) || !name.StartsWith("CUDA", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            devices.Add(new DeviceStatus(name, Marshal.PtrToStringAnsi(NativeApi.ggml_backend_dev_description(device)), 0, null, "NVIDIA", "CUDA 12 native runtime"));
+            devices.Add(new DeviceStatus(name, name, 0, null, "NVIDIA", "CUDA 12 native runtime"));
         }
 
         return devices;
