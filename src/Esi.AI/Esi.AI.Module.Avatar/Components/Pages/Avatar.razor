@@ -1,0 +1,332 @@
+@page "/avatar"
+@using System.Text.Json
+@using Esi.AI.Module.Avatar
+@namespace Esi.AI.Module.Avatar
+@implements IAsyncDisposable
+
+@inject IAvatarConversationService ConversationService
+@inject IJSRuntime JSRuntime
+@inject ILogger<Avatar> Logger
+@inject IStringLocalizer<Avatar> Localizer
+@inject IConfiguration ConfigurationRoot
+
+<PageTitle>@Localizer["Avatar_Page_Title"]</PageTitle>
+
+<main class="avatar-page">
+    <header class="avatar-header">
+        <div>
+            <p class="avatar-eyebrow">@Localizer["Avatar_Eyebrow"]</p>
+            <h1>@Localizer["Avatar_Page_Title"]</h1>
+            <p class="avatar-subtitle">@Localizer["Avatar_Subtitle"]</p>
+        </div>
+    </header>
+
+    <div class="avatar-layout">
+        <section class="avatar-stage" aria-label="@Localizer["Avatar_Character_Label"]">
+            <canvas id="avatar-canvas"
+                    class="avatar-canvas"
+                    role="img"
+                    aria-label="@Localizer["Avatar_Character_Label"]"></canvas>
+
+            @if (!string.IsNullOrWhiteSpace(_avatarModelMessage))
+            {
+                <p class="avatar-model-message" role="status">@_avatarModelMessage</p>
+            }
+
+            <p class="avatar-status" role="status">
+                @if (_isSpeaking)
+                {
+                    @Localizer["Avatar_Status_Speaking"]
+                }
+                else if (_isThinking)
+                {
+                    @Localizer["Avatar_Status_Thinking"]
+                }
+                else
+                {
+                    @Localizer["Avatar_Status_Ready"]
+                }
+            </p>
+
+            <button class="btn btn-outline-primary avatar-greeting-button"
+                    type="button"
+                    disabled="@(!_speechReady || _isSpeaking)"
+                    @onclick="PlayGreetingAsync">
+                @Localizer["Avatar_Play_Greeting"]
+            </button>
+        </section>
+
+        <section class="avatar-conversation" aria-labelledby="avatar-conversation-title">
+            <h2 id="avatar-conversation-title">@Localizer["Avatar_Conversation_Title"]</h2>
+            <div class="avatar-messages" aria-live="polite" aria-relevant="additions">
+                @foreach (var entry in _displayedMessages)
+                {
+                    <article class="avatar-message @(entry.IsAssistant ? "avatar-message--assistant" : "avatar-message--visitor")">
+                        <strong>@(entry.IsAssistant ? Localizer["Avatar_Assistant_Label"] : Localizer["Avatar_Visitor_Label"])</strong>
+                        <p>@entry.Content</p>
+                    </article>
+                }
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <p class="avatar-error" role="alert">@_errorMessage</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(_speechErrorMessage))
+            {
+                <p class="avatar-error" role="status">@_speechErrorMessage</p>
+            }
+
+            <form class="avatar-composer" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
+                <label for="avatar-question">@Localizer["Avatar_Input_Label"]</label>
+                <textarea id="avatar-question"
+                          class="form-control"
+                          @bind="_question"
+                          @bind:event="oninput"
+                          maxlength="@AvatarConversationService.MaximumUserMessageLength"
+                          rows="3"
+                          disabled="@_isThinking"
+                          placeholder="@Localizer["Avatar_Input_Placeholder"]"></textarea>
+                <div class="avatar-composer-footer">
+                    <span>@Localizer["Avatar_Text_Input_Note"]</span>
+                    <button class="btn btn-primary"
+                            type="submit"
+                            disabled="@(_isThinking || string.IsNullOrWhiteSpace(_question))">
+                        @Localizer["Avatar_Send"]
+                    </button>
+                </div>
+            </form>
+
+            <p class="avatar-disclaimer">@Localizer["Avatar_Disclaimer"]</p>
+        </section>
+    </div>
+</main>
+
+@code {
+    private readonly List<AvatarConversationMessage> _history = [];
+    private readonly List<ChatEntry> _displayedMessages = [];
+    private IJSObjectReference? _speechModule;
+    private IJSObjectReference? _avatarSceneModule;
+    private string _question = string.Empty;
+    private string? _errorMessage;
+    private string? _avatarModelMessage;
+    private string? _speechErrorMessage;
+    private bool _speechReady;
+    private bool _isSpeaking;
+    private bool _isThinking;
+
+    protected override void OnInitialized()
+    {
+        AddDisplayedMessage(true, Localizer["Avatar_Greeting"]);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _speechModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                "import",
+                $"./_content/Esi.AI.Module.Avatar/js/avatarSpeech.js?v={DateTime.UtcNow.Ticks}");
+            _speechReady = true;
+        }
+        catch (JSException exception)
+        {
+            Logger.LogWarning("Avatar speech module could not be loaded: {ErrorType}.", exception.GetType().Name);
+            _speechErrorMessage = Localizer["Avatar_Error_Speech"];
+        }
+
+        var modelUrl = ConfigurationRoot["Avatar:ModelUrl"];
+        if (string.IsNullOrWhiteSpace(modelUrl))
+        {
+            _avatarModelMessage = Localizer["Avatar_Model_Not_Configured"];
+        }
+        else
+        {
+            try
+            {
+                _avatarSceneModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                    "import",
+                    "./_content/Esi.AI.Module.Avatar/js/avatar-runtime/avatarScene.js");
+                var hasMouthMorph = await _avatarSceneModule.InvokeAsync<bool>(
+                    "initialize",
+                    "avatar-canvas",
+                    modelUrl);
+                if (!hasMouthMorph)
+                {
+                    _avatarModelMessage = Localizer["Avatar_Model_No_Mouth"];
+                }
+            }
+            catch (JSException exception)
+            {
+                Logger.LogWarning("Avatar 3D model could not be loaded: {ErrorType}.", exception.GetType().Name);
+                _avatarModelMessage = Localizer["Avatar_Model_Load_Failed"];
+            }
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task PlayGreetingAsync()
+    {
+        _speechErrorMessage = null;
+        await SpeakAsync(Localizer["Avatar_Greeting"]);
+    }
+
+    private async Task SendAsync()
+    {
+        if (_isThinking)
+        {
+            return;
+        }
+
+        var question = _question.Trim();
+        if (question.Length == 0)
+        {
+            return;
+        }
+
+        if (question.Length > AvatarConversationService.MaximumUserMessageLength)
+        {
+            _errorMessage = Localizer["Avatar_Error_TooLong"];
+            return;
+        }
+
+        _errorMessage = null;
+        _speechErrorMessage = null;
+        _question = string.Empty;
+        AddDisplayedMessage(false, question);
+
+        var requestHistory = _history
+            .TakeLast(AvatarConversationService.MaximumConversationMessages - 2)
+            .Append(new AvatarConversationMessage(AvatarConversationRole.User, question))
+            .ToList();
+
+        _isThinking = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            var reply = await ConversationService.GetReplyAsync(requestHistory);
+            _history.Clear();
+            _history.AddRange(requestHistory);
+            _history.Add(new AvatarConversationMessage(AvatarConversationRole.Assistant, reply));
+            AddDisplayedMessage(true, reply);
+            await SpeakAsync(reply);
+        }
+        catch (InvalidOperationException exception)
+        {
+            Logger.LogError("Avatar chat configuration is invalid: {ErrorType}.", exception.GetType().Name);
+            _errorMessage = Localizer["Avatar_Error_NotConfigured"];
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogWarning("Avatar chat request failed with status {StatusCode}.", exception.StatusCode);
+            _errorMessage = Localizer["Avatar_Error_Service"];
+        }
+        catch (JsonException exception)
+        {
+            Logger.LogWarning("Avatar chat response could not be parsed: {ErrorType}.", exception.GetType().Name);
+            _errorMessage = Localizer["Avatar_Error_Response"];
+        }
+        catch (InvalidDataException exception)
+        {
+            Logger.LogWarning("Avatar chat response was invalid: {ErrorType}.", exception.GetType().Name);
+            _errorMessage = Localizer["Avatar_Error_Response"];
+        }
+        finally
+        {
+            _isThinking = false;
+        }
+    }
+
+    private async Task SpeakAsync(string text)
+    {
+        if (_speechModule is null)
+        {
+            _speechErrorMessage = Localizer["Avatar_Error_Speech"];
+            return;
+        }
+
+        _isSpeaking = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            await SetAvatarSpeakingAsync(true);
+            if (!await _speechModule.InvokeAsync<bool>("speak", text))
+            {
+                _speechErrorMessage = Localizer["Avatar_Error_Speech"];
+            }
+        }
+        catch (JSException exception)
+        {
+            Logger.LogWarning("Browser speech synthesis failed: {ErrorType}.", exception.GetType().Name);
+            _speechErrorMessage = Localizer["Avatar_Error_Speech"];
+        }
+        finally
+        {
+            await SetAvatarSpeakingAsync(false);
+            _isSpeaking = false;
+        }
+    }
+
+    private async Task SetAvatarSpeakingAsync(bool isSpeaking)
+    {
+        if (_avatarSceneModule is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _avatarSceneModule.InvokeVoidAsync("setSpeaking", isSpeaking);
+        }
+        catch (JSException exception)
+        {
+            Logger.LogWarning("Avatar speaking animation update failed: {ErrorType}.", exception.GetType().Name);
+        }
+    }
+
+    private void AddDisplayedMessage(bool isAssistant, string content)
+    {
+        _displayedMessages.Add(new ChatEntry(isAssistant, content));
+        if (_displayedMessages.Count > 20)
+        {
+            _displayedMessages.RemoveAt(0);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_avatarSceneModule is not null)
+        {
+            try
+            {
+                await _avatarSceneModule.InvokeVoidAsync("dispose", "avatar-canvas");
+                await _avatarSceneModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        if (_speechModule is not null)
+        {
+            try
+            {
+                await _speechModule.InvokeVoidAsync("stop");
+                await _speechModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
+    private sealed record ChatEntry(bool IsAssistant, string Content);
+}

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 using System.Reflection;
 using System.Diagnostics;
 
-namespace Esi.AI.Copilot;
+namespace Esi.AI.Module.Copilot;
 
 public sealed class CopilotSessionService : ICopilotSessionService, ICopilotSessionEvents, IAsyncDisposable
 {

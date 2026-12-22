@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Avatar_Page_Title" xml:space="preserve"><value>Rezeptions-Avatar</value></data>
+  <data name="Avatar_Eyebrow" xml:space="preserve"><value>Willkommen</value></data>
+  <data name="Avatar_Subtitle" xml:space="preserve"><value>Ihre digitale Rezeption</value></data>
+  <data name="Avatar_Character_Label" xml:space="preserve"><value>Rezeptionsassistent</value></data>
+  <data name="Avatar_Status_Ready" xml:space="preserve"><value>Ich bin für Sie da</value></data>
+  <data name="Avatar_Status_Thinking" xml:space="preserve"><value>Ich bereite eine Antwort vor...</value></data>
+  <data name="Avatar_Status_Speaking" xml:space="preserve"><value>Spricht</value></data>
+  <data name="Avatar_Play_Greeting" xml:space="preserve"><value>Begrüßung abspielen</value></data>
+  <data name="Avatar_Conversation_Title" xml:space="preserve"><value>Gespräch</value></data>
+  <data name="Avatar_Greeting" xml:space="preserve"><value>Guten Tag und herzlich willkommen. Wie kann ich Ihnen helfen?</value></data>
+  <data name="Avatar_Assistant_Label" xml:space="preserve"><value>Rezeptionsassistent</value></data>
+  <data name="Avatar_Visitor_Label" xml:space="preserve"><value>Sie</value></data>
+  <data name="Avatar_Input_Label" xml:space="preserve"><value>Ihre Frage</value></data>
+  <data name="Avatar_Input_Placeholder" xml:space="preserve"><value>Stellen Sie eine Frage an die Rezeption...</value></data>
+  <data name="Avatar_Text_Input_Note" xml:space="preserve"><value>In diesem Prototyp ist nur Texteingabe möglich</value></data>
+  <data name="Avatar_Send" xml:space="preserve"><value>Senden</value></data>
+  <data name="Avatar_Disclaimer" xml:space="preserve"><value>Bitte geben Sie keine persönlichen, vertraulichen oder medizinischen Daten ein.</value></data>
+  <data name="Avatar_Error_TooLong" xml:space="preserve"><value>Bitte beschränken Sie Ihre Frage auf höchstens 500 Zeichen.</value></data>
+  <data name="Avatar_Error_NotConfigured" xml:space="preserve"><value>Der Rezeptionsdienst ist nicht konfiguriert. Bitte wenden Sie sich an einen Mitarbeitenden.</value></data>
+  <data name="Avatar_Error_Service" xml:space="preserve"><value>Der Rezeptionsdienst ist derzeit nicht erreichbar. Bitte wenden Sie sich an einen Mitarbeitenden.</value></data>
+  <data name="Avatar_Error_Response" xml:space="preserve"><value>Der Rezeptionsdienst hat eine ungültige Antwort geliefert. Bitte wenden Sie sich an einen Mitarbeitenden.</value></data>
+  <data name="Avatar_Error_Speech" xml:space="preserve"><value>Die Sprachausgabe ist in diesem Browser nicht verfügbar.</value></data>
+  <data name="Avatar_Model_Not_Configured" xml:space="preserve"><value>Setzen Sie Avatar:ModelUrl auf ein lokal bereitgestelltes, lizenziertes GLB-Avatar-Modell.</value></data>
+  <data name="Avatar_Model_Load_Failed" xml:space="preserve"><value>Der 3D-Avatar konnte nicht geladen werden. Prüfen Sie den lokalen GLB-Pfad und die WebGL-Unterstützung des Browsers.</value></data>
+  <data name="Avatar_Model_No_Mouth" xml:space="preserve"><value>Das Modell wurde geladen, enthält aber kein jawOpen-Gesichts-Morph. Der Mund wird nicht animiert.</value></data>
+</root>

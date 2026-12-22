@@ -1,4 +1,4 @@
-namespace Esi.AI.Copilot;
+namespace Esi.AI.Module.Copilot;
 
 /// <summary>Provides Copilot prompt construction for the Monaco script editor.</summary>
 public static class CopilotPromptBuilder

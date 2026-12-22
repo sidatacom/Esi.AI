@@ -15,7 +15,8 @@ using Esi.AI.Studio.Contracts;
 using Esi.AI.Core.ModelLoading;
 using Esi.AI.Models;
 using Esi.AI.PyTorch;
-using Esi.AI.Copilot;
+using Esi.AI.Module.Copilot;
+using Esi.AI.Module.Avatar;
 using Esi.AI.Workflow;
 using Microsoft.FluentUI.AspNetCore.Components;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -201,6 +202,7 @@ builder.Services.AddSingleton<CopilotSessionService>();
 builder.Services.AddSingleton<ICopilotSessionPublisher, SignalRCopilotSessionPublisher>();
 builder.Services.AddSingleton<ICopilotSessionService>(services => services.GetRequiredService<CopilotSessionService>());
 builder.Services.AddSingleton<ICopilotSessionEvents>(services => services.GetRequiredService<CopilotSessionService>());
+builder.Services.AddAvatarModule(builder.Configuration);
 builder.Services.AddHttpClient("HuggingFace", client =>
 {
     client.BaseAddress = new Uri("https://huggingface.co/");
@@ -280,7 +282,8 @@ app.MapRazorComponents<App>()
     .AddInteractiveWebAssemblyRenderMode()
     .AddAdditionalAssemblies(
         typeof(Esi.AI.Studio.Client._Imports).Assembly,
-        typeof(Esi.AI.Copilot.Copilot).Assembly);
+        typeof(Esi.AI.Module.Copilot.Copilot).Assembly,
+        typeof(Esi.AI.Module.Avatar.AvatarModuleMarker).Assembly);
 app.MapHub<DataHub>("/hubs/data");
 
 // Add additional endpoints required by the Identity /Account Razor components.

@@ -1,0 +1,183 @@
+.avatar-page {
+    max-width: 1200px;
+    min-height: calc(100vh - 3rem);
+    margin: 0 auto;
+    padding: 1.5rem;
+    color: #17324d;
+}
+
+.avatar-header {
+    margin-bottom: 1.25rem;
+}
+
+.avatar-eyebrow {
+    margin: 0 0 0.25rem;
+    color: #47728f;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.avatar-header h1 {
+    margin: 0;
+    font-size: clamp(1.8rem, 3vw, 2.5rem);
+}
+
+.avatar-subtitle {
+    margin: 0.5rem 0 0;
+    color: #577084;
+}
+
+.avatar-layout {
+    display: grid;
+    grid-template-columns: minmax(300px, 1fr) minmax(0, 1.1fr);
+    gap: 1.25rem;
+    align-items: stretch;
+}
+
+.avatar-stage,
+.avatar-conversation {
+    border: 1px solid #dce7ed;
+    border-radius: 1.25rem;
+    background: #fff;
+    box-shadow: 0 0.5rem 1.5rem rgb(24 58 82 / 8%);
+}
+
+.avatar-stage {
+    display: flex;
+    min-height: 560px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 1.5rem;
+    background: linear-gradient(160deg, #f3fbff, #fff 70%);
+}
+
+.avatar-canvas {
+    display: block;
+    width: 100%;
+    min-height: 430px;
+    flex: 1;
+    border-radius: 0.75rem;
+    background: radial-gradient(ellipse at 50% 35%, #fff 0, #eaf5fa 75%);
+    outline: none;
+    touch-action: pan-y;
+}
+
+.avatar-model-message {
+    max-width: 34rem;
+    margin: 0;
+    color: #637b8c;
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.avatar-status {
+    min-height: 1.5rem;
+    margin: 0.75rem 0;
+    color: #45677e;
+    font-weight: 600;
+}
+
+.avatar-greeting-button {
+    min-width: 12rem;
+}
+
+.avatar-conversation {
+    display: flex;
+    min-height: 430px;
+    flex-direction: column;
+    padding: 1.5rem;
+}
+
+.avatar-conversation h2 {
+    margin: 0 0 1rem;
+    font-size: 1.2rem;
+}
+
+.avatar-messages {
+    display: flex;
+    min-height: 150px;
+    max-height: 360px;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.75rem;
+    overflow-y: auto;
+    padding: 0.25rem;
+}
+
+.avatar-message {
+    max-width: 90%;
+    padding: 0.75rem 1rem;
+    border-radius: 1rem;
+}
+
+.avatar-message--assistant {
+    align-self: flex-start;
+    background: #edf6fa;
+}
+
+.avatar-message--visitor {
+    align-self: flex-end;
+    background: #e7f2eb;
+}
+
+.avatar-message strong {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 0.8rem;
+}
+
+.avatar-message p {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.avatar-composer {
+    margin-top: 1rem;
+}
+
+.avatar-composer label {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-weight: 600;
+}
+
+.avatar-composer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 0.75rem;
+}
+
+.avatar-composer-footer span,
+.avatar-disclaimer {
+    color: #637b8c;
+    font-size: 0.85rem;
+}
+
+.avatar-disclaimer {
+    margin: 1rem 0 0;
+}
+
+.avatar-error {
+    margin: 0.75rem 0 0;
+    color: #a12e31;
+}
+
+@media (max-width: 900px) {
+    .avatar-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .avatar-stage {
+        min-height: 480px;
+    }
+
+    .avatar-canvas {
+        min-height: 370px;
+    }
+}

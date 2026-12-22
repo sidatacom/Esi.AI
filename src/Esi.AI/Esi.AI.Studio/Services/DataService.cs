@@ -9,7 +9,7 @@ using Esi.AI.Core.Chat;
 using Esi.AI.Core.ModelLoading;
 using Esi.AI.Models;
 using Esi.AI.PyTorch;
-using Esi.AI.Copilot;
+using Esi.AI.Module.Copilot;
 using Microsoft.EntityFrameworkCore;
 
 namespace Esi.AI.Studio.Services;

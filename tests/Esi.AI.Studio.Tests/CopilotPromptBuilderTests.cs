@@ -1,4 +1,4 @@
-using Esi.AI.Copilot;
+using Esi.AI.Module.Copilot;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Esi.AI.Studio.Tests;

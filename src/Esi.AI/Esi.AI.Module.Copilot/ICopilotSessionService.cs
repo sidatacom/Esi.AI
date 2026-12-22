@@ -1,6 +1,6 @@
 using Esi.AI.Models;
 
-namespace Esi.AI.Copilot;
+namespace Esi.AI.Module.Copilot;
 
 /// <summary>Defines the server-owned Copilot script session orchestration.</summary>
 public interface ICopilotSessionService
