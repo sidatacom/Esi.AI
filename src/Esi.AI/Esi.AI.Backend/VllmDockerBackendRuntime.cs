@@ -155,7 +155,9 @@ public abstract class VllmDockerBackendRuntime : DockerOpenAiBackendRuntime
                 throw new ArgumentOutOfRangeException(nameof(request), "Maximum model length must be positive.");
             if (configuration.TensorParallelSize < 1)
                 throw new ArgumentOutOfRangeException(nameof(request), "Tensor parallel size must be at least one.");
-            var safetensorsLoadStrategy = configuration.SafetensorsLoadStrategy.Trim();
+            var safetensorsLoadStrategy = string.IsNullOrWhiteSpace(configuration.SafetensorsLoadStrategy)
+                ? string.Empty
+                : configuration.SafetensorsLoadStrategy.Trim();
             if (safetensorsLoadStrategy.Length > 0 &&
                 !new[] { "eager", "lazy", "prefetch", "torchao" }.Contains(
                     safetensorsLoadStrategy,

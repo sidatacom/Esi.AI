@@ -1,4 +1,26 @@
-# Qwen3.8-27B Benchmark Overview
+# Qwen benchmark overview
+
+## Model selection policy
+
+Benchmarks must follow the tiered model policy in
+[Backend model policy](../models/reference-models.md):
+
+1. use one small, pinned reference set for backend smoke tests;
+2. compare backends with one pinned Qwen4 benchmark family and comparable
+   artifacts;
+3. after quality and speed select a winning backend, validate an uncensored
+   model for that backend only.
+
+An older result remains historical evidence and is not a backend winner if it
+uses a different checkpoint, revision, quantization, prompt set, or hardware
+state.
+
+The intended comparable Qwen4 benchmark family is Qwen4-35B-A3B. The selected
+base revision and all backend-specific conversions must be fixed before the
+first run. Quality is a gate: a backend that is faster but produces worse or
+invalid answers does not win.
+
+## Historical Qwen3.8-27B results
 
 Hardware: one Intel Arc Pro B70 32 GB.
 
