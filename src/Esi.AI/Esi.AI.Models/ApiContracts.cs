@@ -11,7 +11,11 @@ public enum ConfigurationBackend
     /// <summary>Legacy persisted backend value; Studio no longer provides a runtime for it.</summary>
     Sglang = 3,
     /// <summary>Legacy persisted backend value; Studio no longer provides a runtime for it.</summary>
-    DotLlm = 4
+    DotLlm = 4,
+    /// <summary>Legacy persisted value; EsiLLM is no longer provided as a backend runtime.</summary>
+    EsiLlm = 5,
+    /// <summary>Strata inference runtime using its Intel SYCL or NVIDIA CUDA container.</summary>
+    Strata = 6
 }
 
 public sealed record BackendModel(
@@ -113,7 +117,7 @@ public sealed record BackendPrerequisiteDiagnostics(
     string? Error = null,
     IReadOnlyList<BackendAcceleratorDevice>? AvailableDevices = null);
 
-/// <summary>Describes one accelerator reported by a Python backend runtime.</summary>
+/// <summary>Describes one accelerator reported by a backend runtime.</summary>
 public record BackendAcceleratorDevice(
     string Route,
     string Label,
@@ -132,7 +136,6 @@ public sealed record Device(
 public sealed record BackendWorkerRequest(
     string Operation,
     ConfigurationBackend Backend = ConfigurationBackend.Llama,
-    string PythonExecutable = "python3",
     string? ApplicationDirectory = null,
     int TimeoutSeconds = 20,
     IReadOnlyList<string>? Devices = null,
@@ -185,58 +188,6 @@ public sealed record BackendPrerequisiteSolveResult(
     string Message,
     string Output);
 
-/// <summary>Identifies the lifecycle state of a downloadable native backend runtime.</summary>
-public enum BackendRuntimeState
-{
-    Installing,
-    Installed,
-    Failed
-}
-
-/// <summary>Describes one verified native runtime package in the backend gallery.</summary>
-/// <param name="LocalPath">Optional local development directory containing the native runtime files.</param>
-public sealed record BackendRuntimePackage(
-    string Id,
-    ConfigurationBackend Backend,
-    string Route,
-    string RuntimeIdentifier,
-    string Version,
-    string ArchiveUrl,
-    string Sha256,
-    IReadOnlyList<string> RequiredFiles,
-    string DriverRequirement,
-    bool RequiresRestart = true,
-    string? LocalPath = null);
-
-/// <summary>Configures the backend gallery and its native runtime packages.</summary>
-public sealed class BackendRuntimeOptions
-{
-    public string? CatalogUrl { get; set; }
-    public List<BackendRuntimePackage> Packages { get; set; } = [];
-    public string? InstallationDirectory { get; set; }
-    /// <summary>Allows explicitly configured local runtime directories for development.</summary>
-    public bool AllowLocalPackages { get; set; }
-}
-
-/// <summary>Describes the current installation state of one backend runtime package.</summary>
-public sealed record BackendRuntimeStatus(
-    string PackageId,
-    ConfigurationBackend Backend,
-    string Route,
-    string RuntimeIdentifier,
-    string Version,
-    BackendRuntimeState State,
-    string Message,
-    bool IsInstalled,
-    bool RequiresRestart,
-    DateTimeOffset UpdatedAtUtc);
-
-/// <summary>Selects a backend runtime package for installation.</summary>
-public sealed record BackendRuntimeInstallRequest(string PackageId);
-
-/// <summary>Contains the packages published by a backend gallery.</summary>
-public sealed record BackendRuntimeCatalog(IReadOnlyList<BackendRuntimePackage> Packages);
-
 public sealed record LoadModelRequest(
     string ModelPath,
     string Backend,
@@ -247,6 +198,7 @@ public sealed record LoadModelRequest(
     string? MmprojPath = null,
     IReadOnlyList<string>? Devices = null)
 {
+    [JsonIgnore]
     public LlamaAdvancedSettings Advanced { get; } = AdvancedSettings ?? new();
 }
 
@@ -371,6 +323,11 @@ public sealed record OpenAiChatRequest(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReasoningEffort { get; init; }
 
+    /// <summary>Selects a published Esi.AI workflow for request routing.</summary>
+    [JsonPropertyName("esi_workflow")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EsiWorkflow { get; init; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalProperties { get; init; }
 }
@@ -390,8 +347,12 @@ public sealed record OpenAiBackendChatRequest(
 public sealed record OpenAiChatMessage(
     string Role,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? Content = null,
-    [property: JsonPropertyName("tool_calls")] IReadOnlyList<OpenAiToolCall>? ToolCalls = null,
-    [property: JsonPropertyName("tool_call_id")] string? ToolCallId = null);
+    [property: JsonPropertyName("tool_calls")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<OpenAiToolCall>? ToolCalls = null,
+    [property: JsonPropertyName("tool_call_id")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ToolCallId = null);
 
 public sealed record OpenAiToolDefinition(
     string Type,
@@ -617,7 +578,14 @@ public sealed record LlamaAdvancedSettings(
     int MaxTokens = -1,
     int TokensKeep = 0,
     uint Seed = 0,
-    bool DecodeSpecialTokens = false);
+    bool DecodeSpecialTokens = false,
+    bool LoadMtp = false,
+    ulong MoeCacheSize = 0,
+    float MoeCacheCpuShare = 0,
+    IReadOnlyList<LlamaTensorBufferOverride>? TensorBufferOverrides = null);
+
+/// <summary>Maps a llama.cpp tensor name pattern to a CPU or accelerator buffer.</summary>
+public sealed record LlamaTensorBufferOverride(string Pattern, string BufferType);
 
 public sealed record OpenVinoDeviceSetting(bool Enabled, float Weight);
 
@@ -636,7 +604,7 @@ public sealed record OpenVinoLoadRequest(
     float RepetitionPenalty = 1.2f,
     IReadOnlyDictionary<string, OpenVinoDeviceSetting>? Devices = null);
 
-/// <summary>Stores typed process options for the vLLM Intel XPU runtime.</summary>
+/// <summary>Stores typed runtime environment options for the vLLM Intel XPU container.</summary>
 public sealed record VllmXpuRuntimeSettings(
     string OneApiDeviceSelector = "level_zero:gpu",
     string ZeFlatDeviceHierarchy = "COMPOSITE",
@@ -646,23 +614,41 @@ public sealed record VllmXpuRuntimeSettings(
     string FiProvider = "tcp",
     string WorkerMultiprocessMethod = "spawn");
 
-/// <summary>Stores local Python inference settings and optional provider token budgets.</summary>
+/// <summary>Configures the upstream Strata Docker image and its OpenAI-compatible API.</summary>
+public sealed record StrataLoadRequest(
+    string ModelPath,
+    string? Preset = null,
+    string Family = "qwen",
+    string Model = "IQ3_XXS",
+    string Backend = "intel",
+    string? DataDir = null,
+    string? ContainerDataDirectory = null,
+    uint ContextSize = 262144,
+    string Kv = "int8",
+    int ParallelRequests = 1,
+    string Drafting = "auto",
+    string DraftVocab = "",
+    string Vision = "off",
+    string Loop = "off",
+    string Gpu = "",
+    string GpuRoles = "",
+    string Tune = "skip",
+    bool TuneAllowSmall = false,
+    bool Retune = false,
+    IReadOnlyList<string>? SetValues = null,
+    TimeSpan? StartupTimeout = null);
+
+/// <summary>Stores engine options and optional token budgets for the vLLM Docker runtime.</summary>
 /// <param name="MaxInputTokens">The configured input token cap; null uses a context-aware default.</param>
 /// <param name="MaxOutputTokens">The configured output token cap; null uses a context-aware default.</param>
-public sealed record PythonInferenceLoadRequest(
+public sealed record VllmLoadRequest(
     string ModelPath,
     ConfigurationBackend Backend,
-    string PythonExecutable = "python3",
-    string? WorkingDirectory = null,
-    int Port = 8000,
     int? GpuMemoryUtilization = null,
     uint MaxModelLength = 2048,
     int TensorParallelSize = 1,
     bool TrustRemoteCode = true,
     TimeSpan? StartupTimeout = null,
-    uint MaxTokens = 512,
-    float Temperature = .7f,
-    float TopP = .9f,
     bool EnforceEager = false,
     string Device = "cuda:0",
     IReadOnlyList<string>? Devices = null,
@@ -677,7 +663,14 @@ public sealed record PythonInferenceLoadRequest(
     bool EnableBf16MtpDraft = false,
     VllmXpuRuntimeSettings? XpuRuntimeSettings = null,
     uint? MaxInputTokens = null,
-    uint? MaxOutputTokens = null);
+    uint? MaxOutputTokens = null,
+    string? CacheDirectory = null,
+    string ToolCallParser = "hermes",
+    bool SupportsImageInput = false,
+    string SafetensorsLoadStrategy = "",
+    bool LanguageModelOnly = false,
+    bool EnableChunkedPrefill = false,
+    string CompilationConfigJson = "");
 
 /// <summary>Identifies one loaded model and its backend for an application API unload operation.</summary>
 public sealed record ApplicationModelUnloadRequest(

@@ -9,7 +9,7 @@ Diese Dokumentation beschreibt die aktuellen Projekte unter `src/Esi.AI`.
 - [Esi.AI.Core](Esi.AI.Core/README.md): Core- und Runtime-Integrationen.
 - [OpenAI-kompatible WebAPI und VS-Code-Provider](OpenAI-Compatible-WebAPI-and-Model-Provider.md)
 - [Studio Layer-Design](studio-layers-design.md): Zielbild fuer Backend-, Flow- und Request-Ebene.
-- [Backend-Dokumentation](backends/): Backend-Pakete, Runtime Gallery, Tool Calling und Python/gRPC.
+- [Backend-Dokumentation](backends/): zentrales Backend-Assembly, Docker-Runtimes und Tool Calling.
 - [Entwicklungsanleitungen](development/): Studio-Debugging und EsiMCP-Lifecycle.
 - [Modelle](models/): Referenzmodelle und Smoke-Tests.
 - [Benchmarks](benchmarks/README.md): Messergebnisse und Benchmarknotizen.

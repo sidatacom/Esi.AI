@@ -14,8 +14,6 @@ public interface IClientStateStore
 
     BackendRequirementsState BackendRequirements { get; }
 
-    BackendRuntimesState BackendRuntimes { get; }
-
     VulkanLogsState VulkanLogs { get; }
 
     TrainingRunsState TrainingRuns { get; }
@@ -34,11 +32,6 @@ public interface IClientStateStore
 
     void BackendRequirement_Read(BackendRequirementState state);
     void BackendRequirement_Update(BackendRequirementState state);
-
-    void BackendRuntime_Read(IEnumerable<BackendRuntimeStatus> statuses);
-    void BackendRuntime_Create(BackendRuntimeStatus status);
-    void BackendRuntime_Update(BackendRuntimeStatus status);
-    void BackendRuntime_Delete(BackendRuntimeStatus status);
 
     void VulkanLog_Read(IEnumerable<VulkanLogStatus> statuses);
     void VulkanLog_Create(VulkanLogStatus status);
@@ -59,7 +52,6 @@ public sealed class ClientStateStore : IClientStateStore
     public ActiveModelsSignalRState ActiveModels => State.ActiveModels;
     public DownloadsState Downloads => State.Downloads;
     public BackendRequirementsState BackendRequirements => State.BackendRequirements;
-    public BackendRuntimesState BackendRuntimes => State.BackendRuntimes;
     public VulkanLogsState VulkanLogs => State.VulkanLogs;
     public TrainingRunsState TrainingRuns => State.TrainingRuns;
 
@@ -132,34 +124,6 @@ public sealed class ClientStateStore : IClientStateStore
     {
         ArgumentNullException.ThrowIfNull(state);
         BackendRequirements.Update(state);
-        NotifyChanged();
-    }
-
-    public void BackendRuntime_Read(IEnumerable<BackendRuntimeStatus> statuses)
-    {
-        ArgumentNullException.ThrowIfNull(statuses);
-        BackendRuntimes.Read(statuses);
-        NotifyChanged();
-    }
-
-    public void BackendRuntime_Create(BackendRuntimeStatus status)
-    {
-        ArgumentNullException.ThrowIfNull(status);
-        BackendRuntimes.Create(status);
-        NotifyChanged();
-    }
-
-    public void BackendRuntime_Update(BackendRuntimeStatus status)
-    {
-        ArgumentNullException.ThrowIfNull(status);
-        BackendRuntimes.Update(status);
-        NotifyChanged();
-    }
-
-    public void BackendRuntime_Delete(BackendRuntimeStatus status)
-    {
-        ArgumentNullException.ThrowIfNull(status);
-        BackendRuntimes.Delete(status);
         NotifyChanged();
     }
 

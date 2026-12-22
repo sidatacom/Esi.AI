@@ -7,7 +7,9 @@ namespace Esi.AI.Studio.Client.Services;
 
 public sealed class Qwen38BenchmarkRunner(HttpClient httpClient)
 {
-    private const string PromptVersion = "ESI-QWEN38-AGENT-BENCH-V1";
+    public const int LongContextRepeatCount = 127850;
+    private const int MinimumLongContextPromptTokens = 128000;
+    private const string PromptVersion = "ESI-QWEN38-AGENT-BENCH-128K-V2";
     private const int MaxContextTokens = 131_072;
     private const double MinimumTokensPerSecond = 1;
     private const double RequestTimeoutBuffer = 1.25;
@@ -100,7 +102,7 @@ public sealed class Qwen38BenchmarkRunner(HttpClient httpClient)
             Round(Stopwatch.GetElapsedTime(requestStart, completedAt).TotalMilliseconds),
             state.ServerTokensPerSecond,
             completionTokens == settings.MaxTokens && string.Equals(state.FinishReason, "length", StringComparison.OrdinalIgnoreCase),
-            state.PromptTokens is int promptTokens && promptTokens + completionTokens <= 131072);
+            FitsContextLimit(sampleKind, state.PromptTokens, completionTokens));
     }
 
     public static BenchmarkRunSettings CreateSettings(string kind, int repeatCount, int warmupCount, int runCount) =>
@@ -140,6 +142,13 @@ public sealed class Qwen38BenchmarkRunner(HttpClient httpClient)
             "Investigate a streaming-cancellation bug in a C# service: cancelling a client request must stop generation, release backend resources, and preserve caller cancellation semantics. Trace the owning code path, propose the smallest root-cause fix, and include a focused regression test. Do not invent APIs or claim that tools were run. Continue with concrete patch and test details until the response token limit; do not end with an early summary."
         ]);
     }
+
+    /// <summary>Checks the 131072-token hard limit and requires a 128k prompt for long-context samples.</summary>
+    public static bool FitsContextLimit(string sampleKind, int? promptTokens, int completionTokens) =>
+        promptTokens is int promptTokenCount &&
+        promptTokenCount + completionTokens <= MaxContextTokens &&
+        (!string.Equals(sampleKind, "long", StringComparison.OrdinalIgnoreCase) ||
+         promptTokenCount >= MinimumLongContextPromptTokens);
 
     private static void ConsumeSseLine(string line, SseState state)
     {

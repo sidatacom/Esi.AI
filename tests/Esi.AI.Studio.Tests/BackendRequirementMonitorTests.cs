@@ -1,3 +1,4 @@
+using Esi.AI.Backend.Abstractions;
 using Esi.AI.Models;
 using Esi.AI.Studio.Services;
 using Esi.AI.Core.ModelLoading;
@@ -14,7 +15,7 @@ public sealed class BackendRequirementMonitorTests
     {
         var cachedState = new BackendRequirementState([], DateTimeOffset.UtcNow);
         var requirementState = new FakeBackendRequirementState(cachedState);
-        using var modelRuntime = new ModelRuntime();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
         var dataService = CreateDataService(requirementState, modelRuntime);
 
         var result = await dataService.BackendRequirement_UpdateAsync();
@@ -27,7 +28,7 @@ public sealed class BackendRequirementMonitorTests
     public async Task BackendRequirement_InitializeAsync_QueuesRefreshWhenIdle()
     {
         var requirementState = new FakeBackendRequirementState(new([], DateTimeOffset.UtcNow));
-        using var modelRuntime = new ModelRuntime();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
         var dataService = CreateDataService(requirementState, modelRuntime);
 
         await dataService.BackendRequirement_InitializeAsync();
@@ -39,7 +40,7 @@ public sealed class BackendRequirementMonitorTests
     public async Task BackendRequirement_InitializeAsync_DoesNotQueueWhileRefreshing()
     {
         var requirementState = new FakeBackendRequirementState(new([], DateTimeOffset.UtcNow, IsRefreshing: true));
-        using var modelRuntime = new ModelRuntime();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
         var dataService = CreateDataService(requirementState, modelRuntime);
 
         await dataService.BackendRequirement_InitializeAsync();
@@ -64,7 +65,7 @@ public sealed class BackendRequirementMonitorTests
         var backendIds = BackendRequirementMonitor.GetEnabledBackendIds(null);
 
         CollectionAssert.AreEqual(
-            new[] { "llama.vulkan", "llama.cuda12", "llama.sycl", "openvino", "vllm.cuda12", "vllm.xpu" },
+            new[] { "llama.vulkan", "llama.cuda12", "llama.sycl", "openvino", "vllm.cuda12", "vllm.xpu", "strata.intel" },
             backendIds.ToArray());
     }
 
@@ -103,6 +104,15 @@ public sealed class BackendRequirementMonitorTests
         CollectionAssert.AreEqual(
             new[] { "vllm.xpu" },
             BackendRequirementMonitor.GetBackendIdsForRoute(ConfigurationBackend.Vllm, ["xpu:1"]).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { "strata.intel" },
+            BackendRequirementMonitor.GetBackendIdsForRoute(ConfigurationBackend.Strata, ["cuda:0"]).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { "strata.intel" },
+            BackendRequirementMonitor.GetBackendIdsForRoute(ConfigurationBackend.Strata, ["xpu:0"]).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { "strata.intel" },
+            BackendRequirementMonitor.GetBackendIdsForRoute(ConfigurationBackend.Strata, ["sycl:0"]).ToArray());
     }
 
     [TestMethod]

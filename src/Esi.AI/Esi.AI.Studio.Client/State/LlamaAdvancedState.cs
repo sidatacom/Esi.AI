@@ -63,7 +63,14 @@ public sealed class LlamaAdvancedState
         RepeatPenalty = settings.RepeatPenalty; FrequencyPenalty = settings.FrequencyPenalty; PresencePenalty = settings.PresencePenalty;
         PenaltyCount = settings.PenaltyCount; MaxTokens = settings.MaxTokens; TokensKeep = settings.TokensKeep;
         Seed = settings.Seed > int.MaxValue ? int.MaxValue : (int)settings.Seed; DecodeSpecialTokens = settings.DecodeSpecialTokens;
+        LoadMtp = settings.LoadMtp; MoeCacheSize = settings.MoeCacheSize; MoeCacheCpuShare = settings.MoeCacheCpuShare;
+        TensorBufferOverrides = settings.TensorBufferOverrides?.ToArray();
     }
 
-    public LlamaAdvancedSettings ToSettings() => new((uint)Math.Max(1, SeqMax), (uint)Math.Max(0, RecurrentRollbackSnapshots), UseMemorymap, UseDirectIO, UseMemoryLock, Threads, BatchThreads, (uint)Math.Max(1, BatchSize), (uint)Math.Max(1, UBatchSize), Embeddings, NoKqvOffload, FlashAttention, VocabOnly, OpOffload, SwaFull, KVUnified, RopeFrequencyBase, RopeFrequencyScale, YarnExtrapolationFactor, YarnAttentionFactor, YarnBetaFast, YarnBetaSlow, YarnOriginalContext.HasValue ? (uint?)Math.Max(1, YarnOriginalContext.Value) : null, ContextType, TypeK, TypeV, PoolingType, AttentionType, YarnScalingType, CheckTensors, Temperature, TopK, TopP, MinP, RepeatPenalty, FrequencyPenalty, PresencePenalty, PenaltyCount, MaxTokens, TokensKeep, (uint)Math.Max(0, Seed), DecodeSpecialTokens);
+    public bool LoadMtp { get; set; }
+    public ulong MoeCacheSize { get; set; }
+    public float MoeCacheCpuShare { get; set; }
+    public IReadOnlyList<LlamaTensorBufferOverride>? TensorBufferOverrides { get; private set; }
+
+    public LlamaAdvancedSettings ToSettings() => new((uint)Math.Max(1, SeqMax), (uint)Math.Max(0, RecurrentRollbackSnapshots), UseMemorymap, UseDirectIO, UseMemoryLock, Threads, BatchThreads, (uint)Math.Max(1, BatchSize), (uint)Math.Max(1, UBatchSize), Embeddings, NoKqvOffload, FlashAttention, VocabOnly, OpOffload, SwaFull, KVUnified, RopeFrequencyBase, RopeFrequencyScale, YarnExtrapolationFactor, YarnAttentionFactor, YarnBetaFast, YarnBetaSlow, YarnOriginalContext.HasValue ? (uint?)Math.Max(1, YarnOriginalContext.Value) : null, ContextType, TypeK, TypeV, PoolingType, AttentionType, YarnScalingType, CheckTensors, Temperature, TopK, TopP, MinP, RepeatPenalty, FrequencyPenalty, PresencePenalty, PenaltyCount, MaxTokens, TokensKeep, (uint)Math.Max(0, Seed), DecodeSpecialTokens, LoadMtp, MoeCacheSize, MoeCacheCpuShare, TensorBufferOverrides);
 }

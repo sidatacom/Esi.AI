@@ -170,11 +170,47 @@ public sealed class InferenceServiceTests
         Assert.AreEqual("tool_calls", result.FinishReason);
     }
 
-    private static ModelRuntime CreateModelRuntime(params TestBackendRuntime[] runtimes) => new(
-        new LlamaModelLoader(),
-        new OpenVinoModelLoader(),
-        new PythonInferenceServer(),
-        backendRuntimeResolver: new BackendRuntimeResolver(runtimes));
+    [TestMethod]
+    [DataRow("llama.sycl", ConfigurationBackend.Llama, "SYCL")]
+    [DataRow("openvino", ConfigurationBackend.OpenVino, "OpenVINO")]
+    [DataRow("vllm.xpu", ConfigurationBackend.Vllm, "vLLM")]
+    [DataRow("strata.intel", ConfigurationBackend.Strata, "Strata")]
+    public async Task OpenAiMiddleware_WhenSemanticKernelServiceConfigured_RoutesEveryBackendThroughIt(
+        string variantId,
+        ConfigurationBackend family,
+        string backend)
+    {
+        const string modelPath = "/models/shared";
+        var backendRuntime = new TestBackendRuntime(variantId, family: family, route: backend);
+        using var modelRuntime = CreateModelRuntime(backendRuntime);
+        using var configuration = JsonDocument.Parse("{}");
+        await modelRuntime.LoadBackendAsync(
+            new BackendLoadRequest(modelPath, backendRuntime.Descriptor.Id, configuration.RootElement));
+        using var scheduler = new InferenceScheduler();
+        var semanticKernel = new RecordingSemanticKernelChatService();
+        var middleware = new OpenAiCompatibleBackendMiddleware(
+            modelRuntime,
+            scheduler,
+            semanticKernelChatService: semanticKernel);
+        var request = new OpenAiBackendChatRequest(
+            backend,
+            "shared",
+            modelPath,
+            [new OpenAiChatMessage("user", "hello")],
+            [new ChatMessage("user", "hello")],
+            null,
+            new ChatGenerationOptions(),
+            BackendVariantId: variantId);
+
+        var result = await middleware.GenerateAsync(request, null);
+
+        Assert.AreEqual(1, semanticKernel.InvocationCount);
+        Assert.AreEqual($"{variantId} response", result.Text);
+        Assert.AreSame(request, semanticKernel.LastRequest);
+    }
+
+    private static ModelRuntime CreateModelRuntime(params TestBackendRuntime[] runtimes) =>
+        new(new BackendRuntimeResolver(runtimes));
 
     private sealed class TestBackendRuntime(
         string variantId,
@@ -247,6 +283,23 @@ public sealed class InferenceServiceTests
             ArgumentNullException.ThrowIfNull(exception);
             FailureCount++;
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingSemanticKernelChatService : ISemanticKernelChatService
+    {
+        public int InvocationCount { get; private set; }
+        public OpenAiBackendChatRequest? LastRequest { get; private set; }
+
+        public Task<GenerationResult> GenerateAsync(
+            OpenAiBackendChatRequest request,
+            OpenAiBackendExecution execution,
+            Func<string, Task>? onDelta = null,
+            CancellationToken cancellationToken = default)
+        {
+            InvocationCount++;
+            LastRequest = request;
+            return execution(request, onDelta, cancellationToken);
         }
     }
 }

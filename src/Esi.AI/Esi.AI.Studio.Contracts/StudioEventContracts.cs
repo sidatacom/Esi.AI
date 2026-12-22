@@ -33,15 +33,6 @@ public interface IBackendRequirementEvents
     event Func<BackendRequirementState, Task>? BackendRequirement_Update;
 }
 
-/// <summary>Publishes backend runtime installation collection changes to connected clients.</summary>
-public interface IBackendRuntimeEvents
-{
-    event Func<IReadOnlyList<BackendRuntimeStatus>, Task>? BackendRuntime_Read;
-    event Func<BackendRuntimeStatus, Task>? BackendRuntime_Create;
-    event Func<BackendRuntimeStatus, Task>? BackendRuntime_Update;
-    event Func<BackendRuntimeStatus, Task>? BackendRuntime_Delete;
-}
-
 /// <summary>Publishes changes to the global application settings snapshot.</summary>
 public interface IApplicationSettingsEvents
 {
@@ -88,14 +79,6 @@ public interface IInferenceLogEvents
     event Func<InferenceLog, Task>? InferenceLog_Create;
     event Func<InferenceLog, Task>? InferenceLog_Update;
     event Func<InferenceLog, Task>? InferenceLog_Delete;
-}
-
-/// <summary>Publishes backend runtime installation changes from the server application layer.</summary>
-public interface IBackendRuntimeStatusPublisher
-{
-    Task PublishCreateAsync(BackendRuntimeStatus status, CancellationToken cancellationToken = default);
-    Task PublishUpdateAsync(BackendRuntimeStatus status, CancellationToken cancellationToken = default);
-    Task PublishDeleteAsync(BackendRuntimeStatus status, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Publishes Vulkan log CRUD changes over SignalR.</summary>

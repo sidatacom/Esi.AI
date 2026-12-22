@@ -127,30 +127,17 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
 builder.Services.AddSingleton<OpenVinoLoadGate>();
-builder.Services.AddSingleton<OpenVinoModelLoader>();
 builder.Services.AddSingleton<OpenVinoDiagnosticsService>();
 builder.Services.AddSingleton<OpenVinoDriverInstaller>();
 builder.Services.Configure<BackendSandboxOptions>(builder.Configuration.GetSection("BackendSandbox"));
 builder.Services.AddSingleton<BackendSandboxBroker>();
 builder.Services.AddHostedService<BackendSandboxBroker>(services => services.GetRequiredService<BackendSandboxBroker>());
 builder.Services.AddSingleton<IBackendDiagnosticsService, BackendDiagnosticsService>();
-builder.Services.AddSingleton<BackendRuntimeCatalogService>();
-builder.Services.AddSingleton<IBackendRuntimeCatalog>(services => services.GetRequiredService<BackendRuntimeCatalogService>());
-builder.Services.AddHttpClient("BackendRuntime", client =>
-{
-    client.DefaultRequestHeaders.UserAgent.ParseAdd("Esi.AI.Studio/1.0");
-    client.Timeout = TimeSpan.FromMinutes(30);
-});
-builder.Services.AddSingleton<BackendRuntimeInstaller>(services =>
-    new BackendRuntimeInstaller(
-        services.GetRequiredService<IHttpClientFactory>().CreateClient("BackendRuntime"),
-        services.GetRequiredService<IBackendRuntimeCatalog>().ReadAsync));
 builder.Services.AddSingleton<BackendPrerequisiteProvisioner>();
 builder.Services.AddSingleton<BackendRequirementMonitor>();
 builder.Services.AddHostedService(services => services.GetRequiredService<BackendRequirementMonitor>());
 builder.Services.AddSingleton<IBackendRequirementState>(services => services.GetRequiredService<BackendRequirementMonitor>());
 builder.Services.AddSingleton<IModelRuntimeStatusPublisher, SignalRModelRuntimeStatusPublisher>();
-builder.Services.AddSingleton<IBackendRuntimeStatusPublisher, SignalRBackendRuntimeStatusPublisher>();
 builder.Services.AddSingleton<VulkanLogStore>();
 builder.Services.AddSingleton<IVulkanLogStatusPublisher, SignalRVulkanLogStatusPublisher>();
 builder.Services.Configure<PyTorchTrainingOptions>(builder.Configuration.GetSection("PyTorchTraining"));
@@ -160,15 +147,10 @@ builder.Services.AddSingleton<ITrainingRunStatusPublisher, SignalRTrainingRunSta
 builder.Services.AddSingleton<IPyTorchTrainingService, PyTorchTrainingService>();
 builder.Services.AddSingleton<ModelRuntime>(services =>
     new ModelRuntime(
-        new LlamaModelLoader(),
-        services.GetRequiredService<OpenVinoModelLoader>(),
-        new PythonInferenceServer(),
-        services.GetRequiredService<BackendPrerequisiteProvisioner>(),
+        services.GetRequiredService<Esi.AI.Backend.Abstractions.IBackendRuntimeResolver>(),
         services.GetRequiredService<IModelRuntimeStatusPublisher>(),
         new ModelLifecycleCoordinator(),
-        services.GetRequiredService<ILogger<ModelRuntime>>(),
-        services.GetRequiredService<OpenVinoLoadGate>(),
-        services.GetRequiredService<Esi.AI.Backend.Abstractions.IBackendRuntimeResolver>()));
+        services.GetRequiredService<ILogger<ModelRuntime>>()));
 builder.Services.AddSingleton<IModelRuntimeShutdown>(services => services.GetRequiredService<ModelRuntime>());
 builder.Services.AddHostedService(services => services.GetRequiredService<ModelRuntime>());
 builder.Services.AddSingleton<IInferenceFailureCoordinator, InferenceFailureCoordinator>();
@@ -239,10 +221,15 @@ builder.Services.AddSingleton<IModelDirectoryCatalog>(services => services.GetRe
 builder.Services.AddSingleton<IHuggingFaceCatalog>(services => services.GetRequiredService<ModelLibraryService>());
 builder.Services.AddSingleton<IModelDownloadManager>(services => services.GetRequiredService<ModelLibraryService>());
 builder.Services.AddScoped<IInferenceScheduler, InferenceScheduler>();
+builder.Services.AddSingleton<OpenAiBackendBridgeServer>();
+builder.Services.AddHostedService(services => services.GetRequiredService<OpenAiBackendBridgeServer>());
+builder.Services.AddScoped<ISemanticKernelChatService, SemanticKernelChatService>();
 builder.Services.AddScoped<OpenAiCompatibleBackendMiddleware>();
 builder.Services.AddScoped<IInferenceService, InferenceService>();
 builder.Services.AddSingleton<ModelConfigurationLoadCoordinator>();
 builder.Services.AddScoped<DataService>();
+builder.Services.AddScoped<ModelConfigurationSeeder>();
+builder.Services.AddScoped<ModelMetadataSeeder>();
     builder.Services.AddScoped<IDataService>(services => services.GetRequiredService<DataService>());
 
 var app = builder.Build();
@@ -253,7 +240,8 @@ using (var scope = app.Services.CreateScope())
     db.Database.Migrate();
     await scope.ServiceProvider.GetRequiredService<InferenceLogService>().InferenceLog_MarkInterruptedAsync();
     await scope.ServiceProvider.GetRequiredService<ApplicationSettingsService>().SeedAsync();
-    await scope.ServiceProvider.GetRequiredService<BackendRuntimeCatalogService>().SeedAsync();
+    await scope.ServiceProvider.GetRequiredService<ModelConfigurationSeeder>().SeedAsync();
+    await scope.ServiceProvider.GetRequiredService<ModelMetadataSeeder>().SeedAsync();
 
     var library = scope.ServiceProvider.GetRequiredService<ModelLibraryService>();
     await library.RestoreDownloadsAsync();

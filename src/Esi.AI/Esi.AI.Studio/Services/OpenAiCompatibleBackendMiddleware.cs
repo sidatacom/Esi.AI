@@ -17,11 +17,10 @@ public sealed class OpenAiCompatibleBackendMiddleware(
     IInferenceFailureCoordinator? failureCoordinator = null,
     InferenceTimeoutPolicy? timeoutPolicy = null,
     ILogger<OpenAiCompatibleBackendMiddleware>? logger = null,
-    InferenceLogService? inferenceLogService = null)
+    InferenceLogService? inferenceLogService = null,
+    ISemanticKernelChatService? semanticKernelChatService = null)
 {
     private const int MaximumImageBytes = 20 * 1024 * 1024;
-    private const int MaximumOpenVinoTools = 32;
-    private const int MaximumOpenVinoOutputTokens = 4096;
     private readonly IInferenceFailureCoordinator effectiveFailureCoordinator = failureCoordinator ?? NoOpInferenceFailureCoordinator.Instance;
     private readonly InferenceTimeoutPolicy effectiveTimeoutPolicy = timeoutPolicy ?? new();
     private readonly ILogger<OpenAiCompatibleBackendMiddleware> effectiveLogger = logger ?? NullLogger<OpenAiCompatibleBackendMiddleware>.Instance;
@@ -43,9 +42,7 @@ public sealed class OpenAiCompatibleBackendMiddleware(
         var structuredOutputJsonSchema = GetStructuredOutputJsonSchema(request, status);
         ValidateImageCapability(status, messages);
         ValidateToolCapability(status, request.Tools);
-        var tools = string.Equals(status.Backend, "OpenVINO", StringComparison.OrdinalIgnoreCase)
-            ? LimitOpenVinoTools(request.Tools, request.ToolChoice)
-            : request.Tools;
+        var tools = request.Tools;
         if (status.Backend is "Vulkan" or "VULKAN" or "CUDA" or "SYCL" or "CPU" &&
             !string.IsNullOrWhiteSpace(status.ModelPath) &&
             !string.Equals(Path.GetExtension(status.ModelPath), ".gguf", StringComparison.OrdinalIgnoreCase))
@@ -61,7 +58,6 @@ public sealed class OpenAiCompatibleBackendMiddleware(
             ToGenerationOptions(
                 request,
                 tools,
-                string.Equals(status.Backend, "OpenVINO", StringComparison.OrdinalIgnoreCase),
                 structuredOutputJsonSchema),
             BackendVariantId: status.BackendVariantId);
     }
@@ -337,19 +333,13 @@ public sealed class OpenAiCompatibleBackendMiddleware(
     {
         try
         {
-            GenerationResult result;
-            if (!string.IsNullOrWhiteSpace(request.BackendVariantId) && modelRuntime.HasBackendRuntime(request.BackendVariantId))
-                result = await modelRuntime.GenerateBackendAsync(request, onDelta, cancellationToken).ConfigureAwait(false);
-            else
-            {
-                result = request.Backend switch
-                {
-                    "OpenVINO" => await GenerateOpenVinoAsync(request, onDelta, cancellationToken).ConfigureAwait(false),
-                    "vLLM" => await GeneratePythonAsync(request, onDelta, cancellationToken).ConfigureAwait(false),
-                    "Vulkan" or "VULKAN" or "CUDA" or "SYCL" or "CPU" => await GenerateLlamaAsync(request, onDelta, cancellationToken).ConfigureAwait(false),
-                    _ => throw new ArgumentException($"Unsupported backend '{request.Backend}'.", nameof(request))
-                };
-            }
+            var result = semanticKernelChatService is null
+                ? await GenerateBackendAsync(request, onDelta, cancellationToken).ConfigureAwait(false)
+                : await semanticKernelChatService.GenerateAsync(
+                    request,
+                    GenerateBackendAsync,
+                    onDelta,
+                    cancellationToken).ConfigureAwait(false);
 
             return !string.Equals(request.Backend, "OpenVINO", StringComparison.OrdinalIgnoreCase) ||
                    request.Tools is { Count: > 0 }
@@ -379,6 +369,19 @@ public sealed class OpenAiCompatibleBackendMiddleware(
         }
     }
 
+    private Task<GenerationResult> GenerateBackendAsync(
+        OpenAiBackendChatRequest request,
+        Func<string, Task>? onDelta,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(request.BackendVariantId) &&
+            modelRuntime.HasBackendRuntime(request.BackendVariantId))
+            return modelRuntime.GenerateBackendAsync(request, onDelta, cancellationToken);
+
+        throw new InvalidOperationException(
+            $"No registered backend container runtime is available for variant '{request.BackendVariantId}'.");
+    }
+
     private static GenerationResult ApplyCompletionLimitFinishReason(GenerationResult result, int maxTokens)
     {
         if (maxTokens <= 0 ||
@@ -388,54 +391,6 @@ public sealed class OpenAiCompatibleBackendMiddleware(
             return result;
 
         return result with { FinishReason = "length" };
-    }
-
-    private Task<GenerationResult> GenerateOpenVinoAsync(
-        OpenAiBackendChatRequest request,
-        Func<string, Task>? onDelta,
-        CancellationToken cancellationToken)
-    {
-        return Task.Factory.StartNew(() =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var imageTensors = OpenVinoImageTensorFactory.Create(request.Messages);
-            try
-            {
-                using var session = modelRuntime.CreateOpenVinoChatSession();
-                Action<string> streamer = delta => onDelta?.Invoke(delta).GetAwaiter().GetResult();
-                var result = session.GenerateWithStats(
-                    request.StructuredMessages,
-                    ResolveOpenVinoTools(request.Tools, request.Options.ToolChoice),
-                    streamer,
-                    ToOpenVinoOptions(request.Options),
-                    imageTensors.Length == 0 ? null : imageTensors,
-                    cancellationToken);
-                return new GenerationResult(result.Text, result.TokenCount, TimeSpan.Zero, result.TokensPerSecond, result.PromptTokenCount, result.FinishReason, result.ToolCalls, result.TimeToFirstTokenMs, result.PrefillDurationMs, result.DecodeDurationMs);
-            }
-            finally
-            {
-                foreach (var imageTensor in imageTensors)
-                    imageTensor.Dispose();
-            }
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-    }
-
-    private async Task<GenerationResult> GenerateLlamaAsync(
-        OpenAiBackendChatRequest request,
-        Func<string, Task>? onDelta,
-        CancellationToken cancellationToken)
-    {
-        using var session = modelRuntime.CreateLlamaChatSession("You are a helpful assistant.", request.ModelPath);
-        return await session.GenerateWithStatsAsync(request.Messages, onDelta, request.Options, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<GenerationResult> GeneratePythonAsync(
-        OpenAiBackendChatRequest request,
-        Func<string, Task>? onDelta,
-        CancellationToken cancellationToken)
-    {
-        using var session = modelRuntime.CreatePythonChatSession();
-        return await session.GenerateWithStatsAsync(request.Messages, onDelta, request.Options, cancellationToken).ConfigureAwait(false);
     }
 
     private static GenerationResult ParseToolResult(GenerationResult result)
@@ -463,7 +418,7 @@ public sealed class OpenAiCompatibleBackendMiddleware(
     {
         if (tools is not { Count: > 0 })
             return;
-        if (status.Backend is "OpenVINO" or "vLLM")
+        if (status.Backend is "OpenVINO" or "vLLM" or "CUDA" or "Vulkan" or "SYCL")
             return;
 
         throw new ArgumentException(
@@ -477,11 +432,8 @@ public sealed class OpenAiCompatibleBackendMiddleware(
     private static ChatGenerationOptions ToGenerationOptions(
         OpenAiChatRequest request,
         IReadOnlyList<OpenAiToolDefinition>? tools,
-        bool isOpenVino,
         string? structuredOutputJsonSchema) => new(
-        MaxTokens: isOpenVino
-            ? Math.Min(request.MaxCompletionTokens ?? request.MaxTokens ?? 128, MaximumOpenVinoOutputTokens)
-            : request.MaxCompletionTokens ?? request.MaxTokens ?? 128,
+        MaxTokens: request.MaxCompletionTokens ?? request.MaxTokens ?? 128,
         Temperature: request.Temperature ?? .7f,
         TopP: request.TopP ?? .9f,
         TopK: request.TopK ?? 50,
@@ -521,80 +473,6 @@ public sealed class OpenAiCompatibleBackendMiddleware(
         throw new ArgumentException(
             "response_format supports 'json_object' or 'json_schema' with an object schema.",
             nameof(request));
-    }
-
-    private static IReadOnlyList<OpenAiToolDefinition>? LimitOpenVinoTools(
-        IReadOnlyList<OpenAiToolDefinition>? tools,
-        JsonElement? toolChoice)
-    {
-        if (tools is not { Count: > MaximumOpenVinoTools })
-            return tools;
-
-        var selectedToolName = GetSelectedToolName(toolChoice);
-        var selectedTool = selectedToolName is null
-            ? null
-            : tools.FirstOrDefault(tool => string.Equals(tool.Function.Name, selectedToolName, StringComparison.Ordinal));
-        var limitedTools = tools
-            .Where(tool => !ReferenceEquals(tool, selectedTool))
-            .Take(MaximumOpenVinoTools - (selectedTool is null ? 0 : 1))
-            .ToList();
-        if (selectedTool is not null)
-            limitedTools.Add(selectedTool);
-
-        return limitedTools;
-    }
-
-    private static string? GetSelectedToolName(JsonElement? toolChoice)
-    {
-        if (toolChoice is not JsonElement choice || choice.ValueKind != JsonValueKind.Object ||
-            !choice.TryGetProperty("function", out var function) ||
-            !function.TryGetProperty("name", out var name) ||
-            name.ValueKind != JsonValueKind.String)
-            return null;
-
-        return name.GetString();
-    }
-
-    internal static OpenVinoGenerationOptions ToOpenVinoOptions(ChatGenerationOptions options) => new(
-        MaxNewTokens: options.MaxTokens,
-        Temperature: options.Temperature,
-        TopP: options.TopP,
-        DoSample: options.Temperature > 0,
-        RepetitionPenalty: options.RepetitionPenalty,
-        FrequencyPenalty: options.FrequencyPenalty,
-        PresencePenalty: options.PresencePenalty,
-        Seed: options.Seed,
-        StopSequences: options.StopSequences,
-        ReasoningEffort: options.ReasoningEffort);
-
-    internal static IReadOnlyList<OpenAiToolDefinition>? ResolveOpenVinoTools(
-        IReadOnlyList<OpenAiToolDefinition>? tools,
-        JsonElement? toolChoice)
-    {
-        if (tools is not { Count: > 0 })
-            return tools;
-        if (toolChoice is not JsonElement choice || choice.ValueKind == JsonValueKind.Null || choice.ValueKind == JsonValueKind.Undefined)
-            return tools;
-        if (choice.ValueKind == JsonValueKind.String)
-        {
-            return choice.GetString() switch
-            {
-                "none" => null,
-                "auto" or "required" => tools,
-                _ => throw new ArgumentException($"Unsupported tool_choice value '{choice.GetString()}'.", nameof(toolChoice))
-            };
-        }
-
-        if (choice.ValueKind != JsonValueKind.Object ||
-            !choice.TryGetProperty("function", out var function) ||
-            !function.TryGetProperty("name", out var name) ||
-            name.ValueKind != JsonValueKind.String)
-            throw new ArgumentException("tool_choice must be 'auto', 'required', 'none', or a function selection object.", nameof(toolChoice));
-
-        var selectedTool = tools.FirstOrDefault(tool => string.Equals(tool.Function.Name, name.GetString(), StringComparison.Ordinal));
-        return selectedTool is null
-            ? throw new ArgumentException($"tool_choice references unknown function '{name.GetString()}'.", nameof(toolChoice))
-            : [selectedTool];
     }
 
     private static bool IsToolMessage(OpenAiChatMessage message) =>

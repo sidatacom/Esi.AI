@@ -107,18 +107,6 @@ public sealed class DataHub(
         await Clients.All.SendAsync("ApplicationSettings_Update", updated, Context.ConnectionAborted);
     }
 
-    public Task<BackendRuntimeOptions> BackendRuntimePackage_Read() =>
-        dataService.BackendRuntimePackage_ReadAsync(Context.ConnectionAborted);
-
-    public Task<BackendRuntimeOptions> BackendRuntimePackage_Create(BackendRuntimeOptions options) =>
-        dataService.BackendRuntimePackage_CreateAsync(options, Context.ConnectionAborted);
-
-    public Task<BackendRuntimeOptions> BackendRuntimePackage_Update(BackendRuntimeOptions options) =>
-        dataService.BackendRuntimePackage_UpdateAsync(options, Context.ConnectionAborted);
-
-    public Task BackendRuntimePackage_Delete(string packageId) =>
-        dataService.BackendRuntimePackage_DeleteAsync(packageId, Context.ConnectionAborted);
-
     public Task ModelSettings_Update(ModelSettings settings) => dataService.ModelSettings_UpdateAsync(settings, Context.ConnectionAborted);
 
     public Task<IReadOnlyList<Model>> Model_Read() => dataService.Model_ReadAsync(Context.ConnectionAborted);
@@ -149,6 +137,9 @@ public sealed class DataHub(
     public Task ModelConfiguration_SetDefault(Guid id) =>
         dataService.ModelConfiguration_SetDefaultAsync(id, Context.ConnectionAborted);
 
+    public Task<ModelLoadStatus> ModelConfiguration_Load(ApplicationModelLoadRequest request) =>
+        dataService.LoadConfiguredModelAsync(request, Context.ConnectionAborted);
+
     public Task<IReadOnlyList<BenchmarkRun>> BenchmarkRun_Read() =>
         dataService.BenchmarkRun_ReadAsync(Context.ConnectionAborted);
 
@@ -166,8 +157,11 @@ public sealed class DataHub(
     public Task<ModelLoadStatus> LoadModel(LoadModelRequest request) =>
         dataService.LoadModelAsync(request, CancellationToken.None);
 
-    public Task<ModelLoadStatus> LoadPythonModel(PythonInferenceLoadRequest request) =>
-        dataService.LoadPythonModelAsync(request, CancellationToken.None);
+    public Task<ModelLoadStatus> LoadBackendVariant(string modelPath, string backendVariantId) =>
+        dataService.LoadBackendVariantAsync(modelPath, backendVariantId, CancellationToken.None);
+
+    public Task<ModelLoadStatus> LoadVllmModel(VllmLoadRequest request) =>
+        dataService.LoadVllmModelAsync(request, CancellationToken.None);
 
     public Task<ModelLoadStatus> UnloadModel() =>
         dataService.UnloadModelAsync(Context.ConnectionAborted);
@@ -181,8 +175,8 @@ public sealed class DataHub(
     public Task<OpenVinoDiagnosticsDto> GetOpenVinoDiagnostics() =>
         backendDiagnostics.GetOpenVinoDiagnosticsAsync(Context.ConnectionAborted);
 
-    public Task<BackendPrerequisiteDiagnostics> GetBackendPrerequisites(ConfigurationBackend backend, string pythonExecutable, IReadOnlyList<string>? devices) =>
-        dataService.GetBackendPrerequisitesAsync(backend, pythonExecutable, Context.ConnectionAborted, devices);
+    public Task<BackendPrerequisiteDiagnostics> GetBackendPrerequisites(ConfigurationBackend backend, IReadOnlyList<string>? devices) =>
+        dataService.GetBackendPrerequisitesAsync(backend, Context.ConnectionAborted, devices);
 
     public Task<IReadOnlyList<BackendAcceleratorDevice>> BackendDevice_Read(string backendVariantId) =>
         dataService.BackendDevice_ReadAsync(backendVariantId, Context.ConnectionAborted);
@@ -208,42 +202,12 @@ public sealed class DataHub(
     public Task<BackendRequirementState> BackendRequirement_Update() =>
         dataService.BackendRequirement_UpdateAsync(Context.ConnectionAborted);
 
-    public Task<IReadOnlyList<BackendRuntimeStatus>> BackendRuntime_Read() =>
-        dataService.BackendRuntime_ReadAsync(Context.ConnectionAborted);
-
-    public Task<BackendRuntimeStatus> BackendRuntime_Create(BackendRuntimeInstallRequest request)
+    public async Task<BackendPrerequisiteSolveResult> PrepareBackend(ConfigurationBackend backend, IReadOnlyList<string>? devices)
     {
-        var remoteAddress = Context.GetHttpContext()?.Connection.RemoteIpAddress;
-        if (remoteAddress is null || !System.Net.IPAddress.IsLoopback(remoteAddress))
-        {
-            return Task.FromResult(new BackendRuntimeStatus(
-                request.PackageId,
-                ConfigurationBackend.Llama,
-                string.Empty,
-                string.Empty,
-                string.Empty,
-                BackendRuntimeState.Failed,
-                "Backend runtime installation is only available from the local machine.",
-                false,
-                true,
-                DateTimeOffset.UtcNow));
-        }
-
-        return dataService.BackendRuntime_CreateAsync(request, Context.ConnectionAborted);
-    }
-
-    public Task<BackendRuntimeStatus> BackendRuntime_Update(string packageId) =>
-        dataService.BackendRuntime_UpdateAsync(packageId, Context.ConnectionAborted);
-
-    public Task BackendRuntime_Delete(string packageId) =>
-        dataService.BackendRuntime_DeleteAsync(packageId, Context.ConnectionAborted);
-
-    public async Task<BackendPrerequisiteSolveResult> PrepareBackend(ConfigurationBackend backend, string pythonExecutable, IReadOnlyList<string>? devices)
-    {
-        if (backend is not (ConfigurationBackend.Llama or ConfigurationBackend.Vllm))
+        if (backend is not (ConfigurationBackend.Llama or ConfigurationBackend.Vllm or ConfigurationBackend.Strata))
             return new(false, "This backend has no preparation action from this tile.", string.Empty);
 
-        return await dataService.PrepareBackendAsync(backend, pythonExecutable, Context.ConnectionAborted, devices);
+        return await dataService.PrepareBackendAsync(backend, Context.ConnectionAborted, devices);
     }
 
     public async Task<OpenVinoSolveResultDto> SolveOpenVinoDiagnostic(string checkId)

@@ -1,10 +1,8 @@
 using Esi.AI.Backend.Abstractions;
-using Esi.AI.Backend.Llama.Cuda12;
-using Esi.AI.Backend.Llama.Sycl;
-using Esi.AI.Backend.Llama.Vulkan;
-using Esi.AI.Backend.OpenVino;
+using Esi.AI.Backend;
 using Esi.AI.Backend.Vllm.Cuda12;
 using Esi.AI.Backend.Vllm.Xpu;
+using Esi.AI.Backend.Strata;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Esi.AI.Studio.Services;
@@ -18,12 +16,13 @@ public static class BackendModuleRegistrationExtensions
     public static IServiceCollection AddEsiAiBackendModules(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddBackendModule(new LlamaCuda12BackendModule());
-        services.AddBackendModule(new LlamaSyclBackendModule());
-        services.AddBackendModule(new LlamaVulkanBackendModule());
-        services.AddBackendModule(new OpenVinoBackendModule());
+        services.AddBackendModule(new LlamaCuda12DockerBackendModule());
+        services.AddBackendModule(new LlamaSyclDockerBackendModule());
+        services.AddBackendModule(new LlamaVulkanDockerBackendModule());
+        services.AddBackendModule(new OpenVinoDockerBackendModule());
         services.AddBackendModule(new VllmCuda12BackendModule());
         services.AddBackendModule(new VllmXpuBackendModule());
+        services.AddBackendModule(new StrataBackendModule());
         return services;
     }
 }

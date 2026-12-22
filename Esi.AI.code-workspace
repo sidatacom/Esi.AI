@@ -13,7 +13,7 @@
 		"dotnet.preferVisualStudioCodeFileSystemWatcher": true,
 		"dotnet.defaultSolution": "src/Esi.AI/Esi.AI.Studio.sln",
 		"workbench.colorTheme": "Dark+",
-		"chat.agent.maxRequests": 5000,
+		"chat.agent.maxRequests": 10000,
 		"github.copilot.chat.askAgent.model": "GPT-6 Luna (copilot)",
 		"github.copilot.chat.exploreAgent.model": "GPT-6 Luna (copilot)",
 		"github.copilot.chat.implementAgent.model": "GPT-6 Luna (copilot)",

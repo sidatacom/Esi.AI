@@ -56,16 +56,42 @@ public sealed class ApplicationSettingsService(
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
-        if (await db.ApplicationSettings.AnyAsync(cancellationToken))
-            return;
-
         var defaults = CreateDefaults();
-        db.ApplicationSettings.Add(new ApplicationSettingsEntity
+        var entity = await db.ApplicationSettings.SingleOrDefaultAsync(cancellationToken)
+            ?? new ApplicationSettingsEntity { Id = 1 };
+
+        ApplicationSettings settings;
+        if (string.IsNullOrWhiteSpace(entity.InferenceTimeoutsJson))
         {
-            Id = 1,
-            InferenceTimeoutsJson = JsonSerializer.Serialize(defaults, JsonOptions),
-            UpdatedAtUtc = DateTime.UtcNow
-        });
+            settings = defaults;
+        }
+        else
+        {
+            try
+            {
+                settings = JsonSerializer.Deserialize<ApplicationSettings>(entity.InferenceTimeoutsJson, JsonOptions) ?? defaults;
+            }
+            catch (JsonException)
+            {
+                settings = defaults;
+            }
+        }
+
+        var modelLibrary = settings.ModelLibrary ?? new ModelLibrarySettings();
+        settings = settings with
+        {
+            ModelLibrary = modelLibrary with
+            {
+                Directories = modelLibrary.Directories is { Count: > 0 }
+                    ? modelLibrary.Directories
+                    : ["/home/llm/models"]
+            }
+        };
+
+        entity.InferenceTimeoutsJson = JsonSerializer.Serialize(settings, JsonOptions);
+        entity.UpdatedAtUtc = DateTime.UtcNow;
+        if (db.Entry(entity).State == EntityState.Detached)
+            db.ApplicationSettings.Add(entity);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -77,12 +103,7 @@ public sealed class ApplicationSettingsService(
             .ToArray(),
             BackendSandbox: new BackendSandboxSettings(),
             ModelLibrary: new ModelLibrarySettings(
-                modelLibraryDefaults.Directories.Count > 0
-                    ? modelLibraryDefaults.Directories
-                    : [
-                        "%USERPROFILE%/.cache/esi-ai/models",
-                        "/home/llm/LocalAI/models",
-                        "/home/llm/LocalAI/models/llama-cpp/models"],
+                ["/home/llm/models"],
                 modelLibraryDefaults.SearchLimit,
                 modelLibraryDefaults.MaxParallelDownloads,
                 modelLibraryDefaults.MaxParallelFileDownloads,
@@ -110,5 +131,9 @@ public sealed class ApplicationSettingsService(
             sandbox.WorkerTimeoutSeconds <= 0 ||
             string.IsNullOrWhiteSpace(sandbox.MemoryLimitBytes))
             throw new ArgumentException("Backend sandbox limits must be positive and include a memory limit.", nameof(settings));
+
+        var modelDirectories = settings.ModelLibrary?.Directories?.Where(directory => !string.IsNullOrWhiteSpace(directory)).ToArray() ?? [];
+        if (modelDirectories.Length != 1)
+            throw new ArgumentException("Exactly one local model directory must be configured.", nameof(settings));
     }
 }

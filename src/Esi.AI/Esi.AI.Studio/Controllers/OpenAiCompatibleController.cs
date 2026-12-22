@@ -38,7 +38,9 @@ public sealed class OpenAiCompatibleController(
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (dataService is not null)
         {
-            var configurations = await dataService.ModelConfiguration_ReadAsync(cancellationToken).ConfigureAwait(false);
+            var configurations = (await dataService.ModelConfiguration_ReadAsync(cancellationToken).ConfigureAwait(false))
+                .Where(configuration => modelRuntime.HasBackendRuntime(configuration.BackendVariantId))
+                .ToArray();
             var localModels = await dataService.LocalModel_ReadAsync(cancellationToken).ConfigureAwait(false);
             var loadedConfigurationModels = modelRuntime.LoadedModel_Read().LoadedModels
                 .Where(loadedModel => !loadedModel.IsLoading)
@@ -173,10 +175,12 @@ public sealed class OpenAiCompatibleController(
 
     private static uint? GetConfiguredTokenLimit(ModelConfiguration configuration, bool isInput)
     {
-        if (configuration.Backend is not (ConfigurationBackend.Vllm or ConfigurationBackend.Sglang))
+        if (configuration.Backend is not (ConfigurationBackend.Vllm or ConfigurationBackend.Strata or ConfigurationBackend.Sglang))
+            return null;
+        if (string.Equals(configuration.BackendVariantId, "strata.intel", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        var request = BackendConfigurationJson.Deserialize<PythonInferenceLoadRequest>(
+        var request = BackendConfigurationJson.Deserialize<VllmLoadRequest>(
             configuration.ConfigurationJson,
             configuration.BackendVariantId);
         return isInput ? request.MaxInputTokens : request.MaxOutputTokens;
@@ -220,8 +224,12 @@ public sealed class OpenAiCompatibleController(
                 ConfigurationBackend.Llama => BackendConfigurationJson.Deserialize<LoadModelRequest>(
                     configuration.ConfigurationJson,
                     configuration.BackendVariantId).ContextSize,
+                ConfigurationBackend.Strata =>
+                    BackendConfigurationJson.Deserialize<StrataLoadRequest>(
+                        configuration.ConfigurationJson,
+                        configuration.BackendVariantId).ContextSize,
                 ConfigurationBackend.Vllm or ConfigurationBackend.Sglang =>
-                    BackendConfigurationJson.Deserialize<PythonInferenceLoadRequest>(
+                    BackendConfigurationJson.Deserialize<VllmLoadRequest>(
                         configuration.ConfigurationJson,
                         configuration.BackendVariantId).MaxModelLength,
                 _ => null
@@ -284,13 +292,13 @@ public sealed class OpenAiCompatibleController(
             cancellationToken);
 
     /// <summary>Loads a vLLM model through the application API.</summary>
-    [HttpPost("application/models/load/python")]
-    public Task<IActionResult> LoadPythonModel(
-        PythonInferenceLoadRequest? request,
+    [HttpPost("application/models/load/vllm")]
+    public Task<IActionResult> LoadVllmModel(
+        VllmLoadRequest? request,
         CancellationToken cancellationToken) =>
         ExecuteApplicationModelOperationAsync(
             request,
-            modelRequest => RequireDataService().LoadPythonModelAsync(modelRequest, cancellationToken),
+            modelRequest => RequireDataService().LoadVllmModelAsync(modelRequest, cancellationToken),
             cancellationToken);
 
     /// <summary>Unloads one model selected by path and backend through the application API.</summary>
@@ -307,6 +315,7 @@ public sealed class OpenAiCompatibleController(
                 : null);
 
     [HttpPost("chat/completions")]
+    [HttpPost("copilot/chat/completions")]
     public async Task<IActionResult> CreateChatCompletion(
         OpenAiChatRequest? request,
         CancellationToken cancellationToken)

@@ -2,7 +2,7 @@
 
 ## Zweck
 
-`Esi.AI.Core` ist die zentrale .NET-Bibliothek fuer Modellruntime und Inferenzintegration. Sie enthaelt unter anderem `ModelRuntime`, konkrete LLamaSharp-, OpenVINO- und dotLLM-Lader sowie die Python/gRPC-Bruecke fuer vLLM und SGLang. Der Studio-Host orchestriert diese Laufzeiten ueber seine Services.
+`Esi.AI.Core` ist die zentrale .NET-Bibliothek fuer Runtime-Auswahl und Inferenzorchestrierung. Sie enthaelt `ModelRuntime`, das Backendmodule ueber `IBackendRuntimeResolver` aufloest und den serverseitigen Modellstatus verwaltet. Die Container- und OpenAI-Implementierungen liegen gemeinsam in `Esi.AI.Backend`; die Engine-Ausfuehrung erfolgt nicht in lokalen LLamaSharp-/OpenVINO-/vLLM-Python-Prozessen.
 
 ## Technologie
 
@@ -12,16 +12,6 @@
 - Solution: `src/Esi.AI/Esi.AI.Studio.sln`
 - Root-Namespace: `Esi.AI.Core`
 
-## LLamaSharp-Quelle
-
-Das Projekt referenziert die Core-Bibliothek direkt aus dem lokalen Fork:
-
-```text
-../../../origins/sidatacom/LLamaSharp/LLama/LLamaSharp.csproj
-```
-
-Der Fork liegt unter `origins/sidatacom/LLamaSharp` und verwendet aktuell die Version `0.28.0` im Quellprojekt. Die direkte ProjectReference ermoeglicht Aenderungen am Fork und spaetere Pull Requests an `SciSharp/LLamaSharp`.
-
 ## Build
 
 ```bash
@@ -29,14 +19,14 @@ dotnet restore src/Esi.AI/Esi.AI.Core/Esi.AI.Core.csproj
 dotnet build src/Esi.AI/Esi.AI.Core/Esi.AI.Core.csproj
 ```
 
-Beim Build wird aus dem Fork das kompatible `net8.0` Target verwendet. Zusaetzliche Backend-Projekte unter `src/Esi.AI` kapseln bereits Teile der LLama-Runtime separat; die vollstaendige Host-Integration und Migration der Legacy-Lader ist noch nicht abgeschlossen.
+`Esi.AI.Core` enthaelt keine vLLM gRPC-Bridge oder engine-spezifischen Python-Abhaengigkeiten mehr. Containerparameter und OpenAI-API-Lifecycle werden vom zentralen Backend-Assembly verwaltet.
 
 ## Aktueller Stand
 
-Das Projekt enthaelt die bestehenden Laufzeitadapter und Teile der bisherigen Runtime-Orchestrierung. Die schrittweise Extraktion in `Esi.AI.Backend.*` ist im [Backend-Migrationsstand](../backends/backend-assemblies.md) beschrieben.
+Die Runtime-Grenzen und gepackten Backendvarianten sind im [Backend-Assembly-Design](../backends/backend-assemblies.md) beschrieben.
 
 ## Naechste Integrationsschritte
 
-1. Verbleibende Runtime-Implementierungen mit gezielten Lifecycle- und Generierungstests aus Core herausloesen.
-2. Die Backend-Auswahl des Studio-Hosts schrittweise auf den gemeinsamen `IBackendRuntime`-Vertrag migrieren.
-3. Engine-spezifische Referenzen aus Core entfernen, sobald alle benoetigten Backend-Module integriert sind.
+1. Neue Inferenz-Engines als Module im zentralen Backend-Assembly integrieren.
+2. Docker/API-Lifecycle und Parameterabbildung mit Fake-Container- und HTTP-Tests abdecken.
+3. Echte Modell-Smoke-Tests gezielt auf geeigneter Hardware ausfuehren.

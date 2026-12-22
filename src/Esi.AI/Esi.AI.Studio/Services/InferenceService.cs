@@ -56,7 +56,8 @@ public sealed class InferenceService(
     IInferenceScheduler scheduler,
     IInferenceFailureCoordinator? failureCoordinator = null,
     ILogger<InferenceService>? logger = null,
-    InferenceLogService? inferenceLogService = null) : IInferenceService
+    InferenceLogService? inferenceLogService = null,
+    ISemanticKernelChatService? semanticKernelChatService = null) : IInferenceService
 {
     private readonly IInferenceFailureCoordinator effectiveFailureCoordinator = failureCoordinator ?? NoOpInferenceFailureCoordinator.Instance;
     private readonly ILogger<InferenceService> effectiveLogger = logger ?? NullLogger<InferenceService>.Instance;
@@ -247,7 +248,7 @@ public sealed class InferenceService(
             string.IsNullOrWhiteSpace(loadedBackendVariantId))
             throw new InvalidOperationException($"The selected backend variant '{request.BackendVariantId}' is not loaded for model '{request.ModelPath}'.");
 
-        OpenVinoModelLoadStatus? openVinoStatus = null;
+        OpenVinoModelStatusDto? openVinoStatus = null;
         if (string.Equals(backend, "OpenVINO", StringComparison.OrdinalIgnoreCase))
         {
             var modelPath = Path.GetFullPath(request.ModelPath!);
@@ -266,57 +267,51 @@ public sealed class InferenceService(
         if (string.IsNullOrWhiteSpace(loadedBackendVariantId) &&
             !string.Equals(backend, "OpenVINO", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(backend, "vLLM", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(backend, "Strata", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(Path.GetExtension(request.ModelPath), ".gguf", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("LLama chat requires a .gguf model path.", nameof(request));
 
         try
         {
-            if (!string.IsNullOrWhiteSpace(loadedBackendVariantId))
-            {
-                var normalizedRequest = new OpenAiBackendChatRequest(
-                    backend,
-                    Path.GetFileNameWithoutExtension(request.ModelPath!),
-                    request.ModelPath,
-                    messages.Select(message => new OpenAiChatMessage(
-                        message.Role,
-                        message.Content,
-                        message.ToolCalls,
-                        message.ToolCallId)).ToArray(),
-                    messages,
-                    null,
-                    new ChatGenerationOptions(),
-                    BackendVariantId: loadedBackendVariantId);
-                return await modelRuntime.GenerateBackendAsync(normalizedRequest, onDelta, cancellationToken).ConfigureAwait(false);
-            }
+            var normalizedRequest = new OpenAiBackendChatRequest(
+                backend,
+                Path.GetFileNameWithoutExtension(request.ModelPath!),
+                request.ModelPath,
+                messages.Select(message => new OpenAiChatMessage(
+                    message.Role,
+                    message.Content,
+                    message.ToolCalls,
+                    message.ToolCallId)).ToArray(),
+                messages,
+                null,
+                new ChatGenerationOptions(),
+                BackendVariantId: loadedBackendVariantId ?? string.Empty);
 
-            if (string.Equals(backend, "OpenVINO", StringComparison.OrdinalIgnoreCase))
+            async Task<GenerationResult> ExecuteBackendAsync(
+                OpenAiBackendChatRequest normalized,
+                Func<string, Task>? tokenCallback,
+                CancellationToken token)
             {
-                using var openVinoSession = modelRuntime.CreateOpenVinoChatSession();
-                var imageTensors = OpenVinoImageTensorFactory.Create(messages);
-                try
+                if (!string.IsNullOrWhiteSpace(normalized.BackendVariantId) &&
+                    modelRuntime.HasBackendRuntime(normalized.BackendVariantId))
                 {
-                    var openVinoGeneration = openVinoSession.GenerateWithStats(
-                        messages,
-                        streamer: delta => onDelta?.Invoke(delta).GetAwaiter().GetResult(),
-                        images: imageTensors.Length == 0 ? null : imageTensors,
-                        cancellationToken: cancellationToken);
-                    return new GenerationResult(openVinoGeneration.Text, openVinoGeneration.TokenCount, TimeSpan.Zero, openVinoGeneration.TokensPerSecond, openVinoGeneration.PromptTokenCount, "stop", null, openVinoGeneration.TimeToFirstTokenMs, openVinoGeneration.PrefillDurationMs, openVinoGeneration.DecodeDurationMs);
+                    return await modelRuntime.GenerateBackendAsync(normalized, tokenCallback, token)
+                        .ConfigureAwait(false);
                 }
-                finally
-                {
-                    foreach (var imageTensor in imageTensors)
-                        imageTensor.Dispose();
-                }
+
+                throw new InvalidOperationException(
+                    $"No registered backend container runtime is available for variant '{normalized.BackendVariantId}'.");
             }
 
-            if (string.Equals(backend, "vLLM", StringComparison.OrdinalIgnoreCase))
-            {
-                using var pythonSession = modelRuntime.CreatePythonChatSession();
-                return await pythonSession.GenerateWithStatsAsync(messages, onDelta, cancellationToken).ConfigureAwait(false);
-            }
-
-            using var session = modelRuntime.CreateLlamaChatSession("You are a helpful assistant.", request.ModelPath);
-            return await session.GenerateWithStatsAsync(messages, onDelta, cancellationToken).ConfigureAwait(false);
+            return semanticKernelChatService is null
+                ? await ExecuteBackendAsync(normalizedRequest, onDelta, cancellationToken)
+                    .ConfigureAwait(false)
+                : await semanticKernelChatService.GenerateAsync(
+                    normalizedRequest,
+                    ExecuteBackendAsync,
+                    onDelta,
+                    cancellationToken)
+                    .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

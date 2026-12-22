@@ -1,6 +1,5 @@
 using Esi.AI.Backend.Worker;
 using Esi.AI.Core.ModelLoading;
-using Esi.AI.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Esi.AI.Backend.Vllm.Xpu.Tests;
@@ -9,58 +8,33 @@ namespace Esi.AI.Backend.Vllm.Xpu.Tests;
 public sealed class BackendWorkerDeviceDiscoveryTests
 {
     [TestMethod]
-    public async Task DiscoverDevicesAsync_VllmXpu_UsesPythonXpuDevices()
+    public void MapVllmXpuDevices_WhenOpenVinoReportsIntelGpus_UsesXpuRoutes()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
-        var originalPythonRoot = Environment.GetEnvironmentVariable("ESI_PYTHON_ENV_ROOT");
-        var originalVllmPython = Environment.GetEnvironmentVariable("ESI_VLLM_PYTHON_EXECUTABLE");
-        var originalReferencePython = Environment.GetEnvironmentVariable("ESI_PYTHON_REFERENCE_EXECUTABLE");
-        var temporaryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        var applicationDirectory = Path.Combine(temporaryRoot, "application");
-        try
+        var devices = new[]
         {
-            Environment.SetEnvironmentVariable("ESI_PYTHON_ENV_ROOT", temporaryRoot);
-            Environment.SetEnvironmentVariable("ESI_VLLM_PYTHON_EXECUTABLE", null);
-            Environment.SetEnvironmentVariable("ESI_PYTHON_REFERENCE_EXECUTABLE", null);
-            Directory.CreateDirectory(applicationDirectory);
+            new OpenVinoDeviceStatus("GPU.0", "Arc Pro B70", true, "Intel", "Level Zero", string.Empty),
+            new OpenVinoDeviceStatus("GPU.1", "Arc Pro B70", true, "Intel", "Level Zero", string.Empty),
+            new OpenVinoDeviceStatus("NPU.0", "NPU", true, "Intel", "OpenVINO", string.Empty),
+            new OpenVinoDeviceStatus("GPU.2", "NVIDIA GPU", true, "NVIDIA", "CUDA", string.Empty),
+            new OpenVinoDeviceStatus("GPU.3", "Unavailable Intel GPU", false, "Intel", "OpenVINO", string.Empty)
+        };
 
-            var pythonExecutable = Path.Combine(
-                PythonBackendProvisioner.GetDefaultEnvironmentPath(ConfigurationBackend.Vllm, ["xpu:0"]),
-                "bin",
-                "python");
-            Directory.CreateDirectory(Path.GetDirectoryName(pythonExecutable)!);
-            await File.WriteAllTextAsync(pythonExecutable, """
-                #!/bin/sh
-                printf 'cuda:0\tTest NVIDIA Device\tNVIDIA\tCUDA\nxpu:0\tTest Intel Device\tIntel\tLevel Zero\n'
-                """);
-            File.SetUnixFileMode(pythonExecutable,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        var routes = Program.MapVllmXpuDevices(devices);
 
-            var request = new BackendWorkerRequest(
-                "discover-devices",
-                ConfigurationBackend.Vllm,
-                ApplicationDirectory: applicationDirectory,
-                TimeoutSeconds: 5,
-                BackendVariantId: "vllm.xpu");
-            var response = await Program.DiscoverDevicesAsync(request, applicationDirectory, TimeSpan.FromSeconds(5));
+        CollectionAssert.AreEqual(new[] { "xpu:0", "xpu:1" }, routes.Select(device => device.Route).ToArray());
+        Assert.AreEqual("Arc Pro B70", routes[0].Label);
+    }
 
-            Assert.IsTrue(response.Succeeded, response.Error);
-            Assert.IsNotNull(response.Devices);
-            var device = response.Devices.Single();
-            Assert.AreEqual("xpu:0", device.Route);
-            Assert.AreEqual("Test Intel Device", device.Label);
-        }
-        finally
+    [TestMethod]
+    public void MapVllmXpuDevices_WhenGpuIdHasNoIndex_UsesStableDiscoveryOrder()
+    {
+        var devices = new[]
         {
-            Environment.SetEnvironmentVariable("ESI_PYTHON_ENV_ROOT", originalPythonRoot);
-            Environment.SetEnvironmentVariable("ESI_VLLM_PYTHON_EXECUTABLE", originalVllmPython);
-            Environment.SetEnvironmentVariable("ESI_PYTHON_REFERENCE_EXECUTABLE", originalReferencePython);
-            if (Directory.Exists(temporaryRoot))
-                Directory.Delete(temporaryRoot, recursive: true);
-        }
+            new OpenVinoDeviceStatus("GPU", "Intel GPU", true, "Intel", "Level Zero", string.Empty)
+        };
+
+        var routes = Program.MapVllmXpuDevices(devices);
+
+        Assert.AreEqual("xpu:0", routes.Single().Route);
     }
 }

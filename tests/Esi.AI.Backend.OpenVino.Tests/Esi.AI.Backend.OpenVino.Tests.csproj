@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/Esi.AI/Esi.AI.Backend.OpenVino/Esi.AI.Backend.OpenVino.csproj" />
+    <ProjectReference Include="../../src/Esi.AI/Esi.AI.Backend/Esi.AI.Backend.csproj" />
   </ItemGroup>
 
   <ItemGroup>

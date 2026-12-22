@@ -7,7 +7,8 @@ public enum ReferenceModelFormat
 {
     Gguf,
     OpenVinoIr,
-    Transformers
+    Transformers,
+    Strata
 }
 
 /// <summary>
@@ -32,11 +33,11 @@ public static class BackendReferenceModels
     /// </summary>
     public static IReadOnlyList<BackendReferenceModel> All { get; } =
     [
-        new(ConfigurationBackend.Llama, "Qwen2.5 0.5B Instruct", "Qwen/Qwen2.5-0.5B-Instruct", ReferenceModelFormat.Gguf,
-            "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf", "ESI_LLAMA_MODEL_PATH", "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct"),
+        new(ConfigurationBackend.Llama, "Qwen2.5 1.5B Instruct", "Qwen/Qwen2.5-1.5B-Instruct", ReferenceModelFormat.Gguf,
+            "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf", "ESI_LLAMA_MODEL_PATH", "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct"),
         new(ConfigurationBackend.OpenVino, "Qwen2.5 1.5B Instruct INT4", "OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov", ReferenceModelFormat.OpenVinoIr,
             null, "ESI_OPENVINO_MODEL_PATH", "https://huggingface.co/OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov"),
-        new(ConfigurationBackend.Vllm, "Qwen2.5 0.5B Instruct", "Qwen/Qwen2.5-0.5B-Instruct", ReferenceModelFormat.Transformers,
-            null, "ESI_VLLM_REFERENCE_MODEL", "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct")
+        new(ConfigurationBackend.Vllm, "Qwen2.5 1.5B Instruct", "Qwen/Qwen2.5-1.5B-Instruct", ReferenceModelFormat.Transformers,
+            null, "ESI_VLLM_REFERENCE_MODEL", "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct")
     ];
 }

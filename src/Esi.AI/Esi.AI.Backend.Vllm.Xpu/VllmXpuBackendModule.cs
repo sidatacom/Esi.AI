@@ -1,6 +1,8 @@
 using Esi.AI.Backend.Abstractions;
+using Esi.AI.Backend;
 using Esi.AI.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Esi.AI.Backend.Vllm.Xpu;
 
@@ -19,6 +21,8 @@ public sealed class VllmXpuBackendModule : IBackendModule
     public void AddServices(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddSingleton<IBackendRuntime, VllmXpuRuntime>();
+        services.TryAddSingleton<IDockerContainerHost, DockerContainerHost>();
+        services.AddSingleton<IBackendRuntime>(serviceProvider =>
+            new VllmXpuRuntime(serviceProvider.GetRequiredService<IDockerContainerHost>()));
     }
 }

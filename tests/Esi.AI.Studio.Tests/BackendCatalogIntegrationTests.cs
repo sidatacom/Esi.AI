@@ -113,11 +113,7 @@ public sealed class BackendCatalogIntegrationTests
     public async Task ConfiguredModelLoad_ConcurrentScopes_LoadsSameXpuConfigurationOnce()
     {
         var backendRuntime = new CountingVllmXpuRuntime();
-        var modelRuntime = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            backendRuntimeResolver: new BackendRuntimeResolver([backendRuntime]));
+        var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([backendRuntime]));
         await using var context = await TestContext.CreateAsync(modelRuntime: modelRuntime);
         var configurationId = Guid.NewGuid();
         var now = DateTime.UtcNow;
@@ -315,7 +311,7 @@ public sealed class BackendCatalogIntegrationTests
     public void PythonState_Load_WhenXpuProfileHasNoDeviceRoute_UsesXpuDefaultRoute()
     {
         var state = new PythonState();
-        var request = new PythonInferenceLoadRequest("model", ConfigurationBackend.Vllm);
+        var request = new VllmLoadRequest("model", ConfigurationBackend.Vllm);
 
         state.Load(request, "vllm.xpu");
 
@@ -338,7 +334,7 @@ public sealed class BackendCatalogIntegrationTests
     public void PythonState_Load_WhenTokenLimitsConfigured_RestoresAndPreservesThem()
     {
         var state = new PythonState();
-        var request = new PythonInferenceLoadRequest(
+        var request = new VllmLoadRequest(
             "model",
             ConfigurationBackend.Vllm,
             MaxModelLength: 262_144,
@@ -357,7 +353,7 @@ public sealed class BackendCatalogIntegrationTests
     public void PythonState_Load_WhenXpuProfileHasExplicitCudaRoute_UsesXpuDefault()
     {
         var state = new PythonState();
-        var request = new PythonInferenceLoadRequest(
+        var request = new VllmLoadRequest(
             "model",
             ConfigurationBackend.Vllm,
             Device: "cuda:0",
@@ -379,8 +375,11 @@ public sealed class BackendCatalogIntegrationTests
             .Runtimes.Select(runtime => runtime.Descriptor.Id).ToArray();
 
         CollectionAssert.AreEquivalent(
-            new[] { "llama.cuda12", "llama.sycl", "llama.vulkan", "openvino", "vllm.cuda12", "vllm.xpu" },
+            new[] { "llama.cuda12", "llama.sycl", "llama.vulkan", "openvino", "vllm.cuda12", "vllm.xpu", "strata.intel" },
             runtimeIds);
+        var strata = provider.GetRequiredService<IBackendRuntimeResolver>().Resolve("strata.intel");
+        Assert.AreEqual(ConfigurationBackend.Strata, strata.Descriptor.Family);
+        Assert.AreEqual("Intel SYCL / NVIDIA CUDA", strata.Descriptor.Route);
     }
 
     [TestMethod]
@@ -398,8 +397,7 @@ public sealed class BackendCatalogIntegrationTests
         Assert.AreEqual("OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov", openVinoReference.ModelId);
         Assert.AreEqual(ReferenceModelFormat.OpenVinoIr, openVinoReference.Format);
         Assert.AreEqual("Qwen2.5 1.5B Instruct INT4", openVinoReference.Name);
-        Assert.IsTrue(references.Where(reference => reference.Backend != ConfigurationBackend.OpenVino)
-            .All(reference => reference.Name == "Qwen2.5 0.5B Instruct"));
+        Assert.IsTrue(references.All(reference => reference.Name.Contains("Qwen2.5 1.5B Instruct", StringComparison.Ordinal)));
         Assert.AreEqual(2, references.Select(reference => reference.ModelId).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.AreEqual(1, references.Count(reference => reference.Format == ReferenceModelFormat.Gguf));
         Assert.AreEqual(1, references.Count(reference => reference.Format == ReferenceModelFormat.OpenVinoIr));
@@ -926,11 +924,13 @@ public sealed class BackendCatalogIntegrationTests
         var llamaModels = await context.DataService.BackendModel_ReadAsync(ConfigurationBackend.Llama);
         var openVinoModels = await context.DataService.BackendModel_ReadAsync(ConfigurationBackend.OpenVino);
         var vllmModels = await context.DataService.BackendModel_ReadAsync(ConfigurationBackend.Vllm);
+        var strataModels = await context.DataService.BackendModel_ReadAsync(ConfigurationBackend.Strata);
 
         Assert.AreEqual(1, llamaModels.Count);
         Assert.AreEqual(ConfigurationBackend.Llama, llamaModels[0].Backend);
         Assert.AreEqual(0, openVinoModels.Count);
-        Assert.AreEqual(0, vllmModels.Count);
+        Assert.AreEqual(1, vllmModels.Count);
+        Assert.AreEqual(0, strataModels.Count);
     }
 
     [TestMethod]
@@ -971,6 +971,24 @@ public sealed class BackendCatalogIntegrationTests
         Assert.IsTrue(capabilities.ToolCalling);
         Assert.IsTrue(capabilities.ImageInput);
         Assert.IsTrue(capabilities.Thinking);
+    }
+
+    [TestMethod]
+    public async Task LocalModel_ReadAsync_UsesHuggingFaceIdAsDisplayName()
+    {
+        await using var context = await TestContext.CreateAsync();
+
+        await context.DataService.LocalModel_UpdateAsync(new ModelCompatibilityUpdate(
+            context.ModelPath,
+            [ConfigurationBackend.Vllm],
+            "owner/model-id",
+            new ModelCapabilities()));
+
+        var model = (await context.DataService.LocalModel_ReadAsync())
+            .Single(item => item.Path == context.ModelPath);
+
+        Assert.AreEqual("owner/model-id", model.Name);
+        Assert.AreEqual("owner/model-id", model.HuggingFaceModelId);
     }
 
     [TestMethod]
@@ -1072,6 +1090,53 @@ public sealed class BackendCatalogIntegrationTests
     }
 
     [TestMethod]
+    public async Task Model_UpdateAsync_ConcurrentScopes_DoesNotThrowConcurrencyException()
+    {
+        await using var context = await TestContext.CreateAsync();
+        var services = new[] { context.DataService, context.CreateAdditionalDataService() };
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 16)
+            .Select(index => services[index % services.Length].Model_UpdateAsync()));
+
+        Assert.AreEqual(16, results.Length);
+        foreach (var models in results)
+        {
+            Assert.IsTrue(models.Count > 0);
+            Assert.IsTrue(models.All(model => !string.IsNullOrWhiteSpace(model.Path)));
+            Assert.IsTrue(models.Any(model => model.Path == context.ModelPath));
+        }
+    }
+
+    [TestMethod]
+    public async Task SetModelConfigurationAsync_ConcurrentScopes_DoesNotThrowConcurrencyException()
+    {
+        await using var context = await TestContext.CreateAsync();
+        await context.DataService.Model_UpdateAsync();
+        var profile = await context.DataService.ModelConfiguration_CreateAsync(new ModelConfiguration(
+            Guid.Empty,
+            "Concurrent configuration",
+            null,
+            context.ModelPath,
+            false,
+            1,
+            "{\"llama.vulkan\":{}}",
+            default,
+            default,
+            ConfigurationBackend.Llama,
+            BackendVariantId: "llama.vulkan"));
+        var services = new[] { context.DataService, context.CreateAdditionalDataService() };
+
+        await Task.WhenAll(Enumerable.Range(0, 16)
+            .Select(index => services[index % services.Length].SetModelConfigurationAsync(
+                context.ModelPath,
+                index % 2 == 0 ? profile.Id : null)));
+
+        var models = await context.DataService.Model_ReadAsync();
+        Assert.IsTrue(models.Any(model =>
+            string.Equals(model.Path, context.ModelPath, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [TestMethod]
     public async Task Chat_DeleteAsync_ExistingChat_RemovesChatAndMessages()
     {
         await using var context = await TestContext.CreateAsync();
@@ -1122,6 +1187,338 @@ public sealed class BackendCatalogIntegrationTests
         Assert.AreEqual(1, result.DeletedCount);
         Assert.IsTrue(File.Exists(context.ModelPath));
         Assert.IsFalse(File.Exists(unusedModelPath));
+    }
+
+    [TestMethod]
+    public async Task LocalModelScanner_GgufSplitShards_AreOneModel()
+    {
+        var directory = Directory.CreateTempSubdirectory("esi-gguf-shards-").FullName;
+        try
+        {
+            var baseName = "Qwen4-35B-A3B-abliterated-UD-IQ4_XS";
+            var first = Path.Combine(directory, $"{baseName}-00001-of-00002.gguf");
+            var second = Path.Combine(directory, $"{baseName}-00002-of-00002.gguf");
+            await File.WriteAllBytesAsync(first, [1, 2, 3]);
+            await File.WriteAllBytesAsync(second, [4, 5, 6, 7]);
+
+            var scanner = new LocalModelScanner();
+            var models = await scanner.ScanAsync([directory]);
+
+            Assert.AreEqual(1, models.Count);
+            Assert.AreEqual($"{baseName}.gguf", models[0].Name);
+            Assert.AreEqual(first, models[0].Path);
+            Assert.AreEqual(7, models[0].SizeInBytes);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task LocalModelScanner_PleSidecar_IsNotListedAsStandaloneModel()
+    {
+        var directory = Directory.CreateTempSubdirectory("esi-strata-ple-").FullName;
+        try
+        {
+            await File.WriteAllBytesAsync(
+                Path.Combine(directory, "Qwen4-35B-A3B-PLE-Q4.gguf"),
+                [1, 2, 3]);
+
+            var models = await new LocalModelScanner().ScanAsync([directory]);
+
+            Assert.AreEqual(0, models.Count);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task LocalModelScanner_NativeStrataFile_IsScannedWithStrataFormat()
+    {
+        var directory = Directory.CreateTempSubdirectory("esi-strata-model-").FullName;
+        try
+        {
+            var path = Path.Combine(directory, "Qwen4-35B-A3B-Uncensored-v6-IQ3_S-GSQ-Repair.strata");
+            await File.WriteAllBytesAsync(path, [1, 2, 3, 4]);
+
+            var models = await new LocalModelScanner().ScanAsync([directory]);
+
+            var model = models.Single();
+            Assert.AreEqual(Path.GetFileName(path), model.Name);
+            Assert.AreEqual(path, model.Path);
+            Assert.AreEqual(ReferenceModelFormat.Strata, model.Format);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void ModelBackendCompatibility_NativeStrataTags_UsesOnlyStrataBackend()
+    {
+        var fromFormat = ModelBackendCompatibility.ForFormat(ReferenceModelFormat.Strata);
+        var fromHuggingFace = ModelBackendCompatibility.FromHuggingFace(
+            "gguf",
+            ["gguf", "strata", "qwen4", "abliterated"]);
+
+        CollectionAssert.AreEqual(
+            new[] { ConfigurationBackend.Strata },
+            fromFormat.ToArray());
+        CollectionAssert.AreEqual(
+            new[] { ConfigurationBackend.Strata },
+            fromHuggingFace.ToArray());
+    }
+
+    [TestMethod]
+    public async Task ModelMetadataSeeder_SeedsHuggingFaceAndProviderMetadata()
+    {
+        await using var context = await TestContext.CreateAsync();
+        var seeder = new ModelMetadataSeeder(context.DbContextFactory);
+
+        await seeder.SeedAsync();
+        await seeder.SeedAsync();
+
+        await using var db = await context.CreateDbContextAsync();
+        var metadata = await db.ModelMetadata.ToListAsync();
+
+        Assert.AreEqual(7, metadata.Count);
+        Assert.IsTrue(metadata.All(item => !string.IsNullOrWhiteSpace(item.HuggingFaceModelId)));
+        Assert.IsTrue(metadata.All(item => item.IsManuallyConfigured));
+        Assert.IsTrue(metadata.All(item => item.IsManuallyConfigured));
+        var sc117 = metadata.Single(item => item.HuggingFaceModelId == "SC117/Qwen4-35B-A3B-abliterated-Strata");
+        CollectionAssert.Contains(JsonSerializer.Deserialize<ConfigurationBackend[]>(sc117.CompatibleBackendsJson)!,
+            ConfigurationBackend.Strata);
+        Assert.IsTrue(sc117.ModelPath.EndsWith(
+            "/home/llm/models/Qwen4-35B-A3B-abliterated-Strata/Qwen4-35B-A3B-Balanced-v3-abliterated.strata",
+            StringComparison.Ordinal));
+        var qwen4 = metadata.Single(item => item.ModelPath.EndsWith(
+            "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+            StringComparison.Ordinal));
+        var qwen4Backends = JsonSerializer.Deserialize<ConfigurationBackend[]>(qwen4.CompatibleBackendsJson);
+        CollectionAssert.Contains(qwen4Backends!, ConfigurationBackend.Vllm);
+    }
+
+    [TestMethod]
+    public async Task ModelConfigurationSeeder_LegacyStrataSetting_MigratesToStrataBackend()
+    {
+        await using var context = await TestContext.CreateAsync();
+        await using (var db = await context.CreateDbContextAsync())
+        {
+            db.ModelSettings.Add(new ModelSettingsEntity
+            {
+                ModelPath = "/home/llm/models/Qwen4-35B-A3B-abliterated-Strata/Qwen4-35B-A3B-Balanced-v3-abliterated.strata",
+                Backend = ConfigurationBackend.Vllm,
+                BackendVariantId = "strata.intel",
+                ConfigurationJson = "{\"strata.intel\":{}}",
+                UpdatedAtUtc = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await new ModelConfigurationSeeder(context.DbContextFactory).SeedAsync();
+
+        await using var migratedDb = await context.CreateDbContextAsync();
+        var setting = await migratedDb.ModelSettings
+            .SingleAsync(item => item.BackendVariantId == "strata.intel");
+        Assert.AreEqual(ConfigurationBackend.Strata, setting.Backend);
+        Assert.AreEqual(
+            "/home/llm/models/SC117-Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF/IQ3_XXS/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf",
+            setting.ModelPath);
+        Assert.AreEqual(Guid.Parse("f8f9c0d8-86b5-4e77-8f08-6d62f6ad7c9b"), setting.ConfigurationId);
+    }
+
+    [TestMethod]
+    public async Task ModelSeeders_StrataProfilesUseConfiguredModelDirectory()
+    {
+        await using var context = await TestContext.CreateAsync();
+        var modelRoot = Path.Combine(Path.GetTempPath(), $"esi-model-root-{Guid.NewGuid():N}");
+        var modelDirectoryCatalog = new FixedModelDirectoryCatalog(modelRoot);
+
+        await new ModelConfigurationSeeder(context.DbContextFactory, modelDirectoryCatalog).SeedAsync();
+        await new ModelMetadataSeeder(context.DbContextFactory, modelDirectoryCatalog).SeedAsync();
+
+        var configurations = await context.DataService.ModelConfiguration_ReadAsync();
+        var reference = configurations.Single(configuration =>
+            configuration.BackendVariantId == "strata.intel" && configuration.Name == "Reference");
+        var expectedReferencePath = Path.Combine(
+            modelRoot,
+            "Qwen4-35B-A3B-abliterated-Strata",
+            "Qwen4-35B-A3B-Balanced-v3-abliterated.strata");
+        Assert.AreEqual(expectedReferencePath, reference.ModelPath);
+        Assert.AreEqual(
+            expectedReferencePath,
+            BackendConfigurationJson.Deserialize<StrataLoadRequest>(
+                reference.ConfigurationJson,
+                reference.BackendVariantId).ModelPath);
+
+        var benchmark = configurations.Single(configuration =>
+            configuration.BackendVariantId == "strata.intel" && configuration.Name == "Benchmark - Qwen4 - Strata NVIDIA");
+        var expectedBenchmarkPath = Path.Combine(
+            modelRoot,
+            "SC117-Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF",
+            "IQ3_XXS",
+            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf");
+        Assert.AreEqual(expectedBenchmarkPath, benchmark.ModelPath);
+        await using var db = await context.CreateDbContextAsync();
+        var metadata = await db.ModelMetadata.SingleAsync(item =>
+            item.HuggingFaceModelId == "SC117/Qwen4-35B-A3B-abliterated-Strata");
+        Assert.AreEqual(expectedReferencePath, metadata.ModelPath);
+    }
+
+    [TestMethod]
+    public async Task LoadConfiguredModelAsync_UsesPersistedCatalogWithoutRescanningNas()
+    {
+        await using var context = await TestContext.CreateAsync();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
+        var localModelCatalog = new CountingLocalModelCatalog();
+        var dataService = new DataService(
+            context.DbContextFactory,
+            localModelCatalog,
+            null!,
+            null!,
+            null!,
+            new OpenVinoDiagnosticsService(),
+            new OpenVinoDriverInstaller(),
+            modelRuntime);
+
+        await Assert.ThrowsExceptionAsync<KeyNotFoundException>(() =>
+            dataService.LoadConfiguredModelAsync(new ApplicationModelLoadRequest(Guid.NewGuid(), Guid.NewGuid())));
+
+        Assert.AreEqual(0, localModelCatalog.ScanCount);
+    }
+
+    [TestMethod]
+    public async Task ModelConfigurationSeeder_SeedsTwoConfigurationsForEveryBackendVariant()
+    {
+        await using var context = await TestContext.CreateAsync();
+        var seeder = new ModelConfigurationSeeder(context.DbContextFactory);
+
+        await seeder.SeedAsync();
+        await seeder.SeedAsync();
+
+        var configurations = await context.DataService.ModelConfiguration_ReadAsync();
+        var variants = new[]
+        {
+            "llama.vulkan",
+            "llama.cuda12",
+            "llama.sycl",
+            "openvino",
+            "vllm.cuda12",
+            "vllm.xpu",
+            "strata.intel"
+        };
+
+        Assert.AreEqual(14, configurations.Count);
+        foreach (var variant in variants)
+        {
+            var variantConfigurations = configurations
+                .Where(configuration => string.Equals(configuration.BackendVariantId, variant, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            Assert.AreEqual(2, variantConfigurations.Count, variant);
+            Assert.AreEqual(1, variantConfigurations.Count(configuration => configuration.Name == "Reference"), variant);
+            Assert.AreEqual(1, variantConfigurations.Count(configuration => configuration.Name.StartsWith("Benchmark - Qwen", StringComparison.Ordinal)), variant);
+            Assert.IsTrue(variantConfigurations.All(configuration => !configuration.AutoLaunch), variant);
+            if (variant.StartsWith("llama.", StringComparison.Ordinal))
+            {
+                var benchmark = variantConfigurations.Single(configuration => configuration.Name.StartsWith("Benchmark - Qwen4", StringComparison.Ordinal));
+                var request = BackendConfigurationJson.Deserialize<LoadModelRequest>(
+                    benchmark.ConfigurationJson,
+                    variant);
+                Assert.AreEqual(32768u, request.ContextSize, variant);
+                Assert.AreEqual(4096u, request.Advanced.BatchSize, variant);
+                Assert.AreEqual(4096u, request.Advanced.UBatchSize, variant);
+                Assert.IsTrue(request.Advanced.LoadMtp, variant);
+                Assert.IsTrue(request.Advanced.TensorBufferOverrides!.Any(item =>
+                    item.Pattern == @"blk\.[0-9]+\.ple_.*" && item.BufferType == "CPU"), variant);
+            }
+        }
+
+        var strataBenchmark = configurations.Single(configuration =>
+            configuration.BackendVariantId == "strata.intel" &&
+            configuration.Name == "Benchmark - Qwen4 - Strata NVIDIA");
+        var strataRequest = BackendConfigurationJson.Deserialize<StrataLoadRequest>(
+            strataBenchmark.ConfigurationJson,
+            "strata.intel");
+        Assert.AreEqual(ConfigurationBackend.Strata, strataBenchmark.Backend);
+        Assert.AreEqual("nvidia", strataRequest.Backend);
+        Assert.AreEqual(262144u, strataRequest.ContextSize);
+        Assert.AreEqual("IQ3_XXS", strataRequest.Model);
+        Assert.AreEqual("off", strataRequest.Vision);
+        Assert.AreEqual(
+            "/home/llm/models/SC117-Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF/IQ3_XXS/strata-data",
+            strataRequest.DataDir);
+        Assert.AreEqual("mtp", strataRequest.Drafting);
+    }
+
+    [TestMethod]
+    public async Task ModelConfigurationSeeder_ExistingCanonicalProfile_RepairsCanonicalFields()
+    {
+        await using var context = await TestContext.CreateAsync();
+        var seeder = new ModelConfigurationSeeder(context.DbContextFactory);
+        await seeder.SeedAsync();
+
+        await using (var db = await context.DbContextFactory.CreateDbContextAsync())
+        {
+            var benchmark = await db.ModelConfigurations
+                .SingleAsync(item => item.Id == Guid.Parse("b666178e-4654-4d97-a035-4bcbe14cbd40"));
+            benchmark.Name = "Reference";
+            benchmark.ModelPath = "/home/llm/models/reference/llama/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf";
+            benchmark.AutoLaunch = true;
+            benchmark.ConfigurationJson = "{}";
+            await db.SaveChangesAsync();
+        }
+
+        await seeder.SeedAsync();
+
+        var repaired = await context.DataService.ModelConfiguration_ReadAsync(
+            Guid.Parse("b666178e-4654-4d97-a035-4bcbe14cbd40"));
+        Assert.IsNotNull(repaired);
+        Assert.AreEqual("Benchmark - Qwen4 - LLama Vulkan", repaired.Name);
+        Assert.AreEqual("/home/llm/models/development/Qwen4-35B-A3B-abliterated-UD-IQ4_XS/UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf", repaired.ModelPath);
+        Assert.IsFalse(repaired.AutoLaunch);
+        Assert.Contains("llama.vulkan", repaired.ConfigurationJson);
+    }
+
+    [TestMethod]
+    public async Task ModelConfigurationSeeder_DuplicateCanonicalGuidWithDifferentTextCase_RemovesDuplicate()
+    {
+        await using var context = await TestContext.CreateAsync();
+        var seeder = new ModelConfigurationSeeder(context.DbContextFactory);
+        await seeder.SeedAsync();
+
+        await using (var db = await context.CreateDbContextAsync())
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                INSERT INTO ModelConfigurations (
+                    Id, Name, Description, ModelPath, Backend, BackendVariantId,
+                    IsDefault, AutoLaunch, SchemaVersion, ConfigurationJson,
+                    InferenceTimeoutJson, CreatedAtUtc, UpdatedAtUtc)
+                SELECT
+                    UPPER(Id), 'Legacy duplicate', Description, ModelPath, Backend, BackendVariantId,
+                    IsDefault, AutoLaunch, SchemaVersion, ConfigurationJson,
+                    InferenceTimeoutJson, CreatedAtUtc, UpdatedAtUtc
+                FROM ModelConfigurations
+                WHERE Id = 'b4f35104-1123-472f-b656-a27720e87544'
+                """);
+        }
+
+        await seeder.SeedAsync();
+
+        var configurations = await context.DataService.ModelConfiguration_ReadAsync();
+        var duplicates = configurations
+            .Where(configuration =>
+                configuration.Id == Guid.Parse("b4f35104-1123-472f-b656-a27720e87544"))
+            .ToArray();
+        Assert.HasCount(1, duplicates);
+        Assert.AreEqual("Benchmark - Qwen4 - LLama CUDA12", duplicates[0].Name);
+        Assert.HasCount(14, configurations);
+        await using var verificationDb = await context.CreateDbContextAsync();
+        Assert.AreEqual(14, await verificationDb.ModelConfigurations.CountAsync());
     }
 
     [TestMethod]
@@ -1411,6 +1808,7 @@ public sealed class BackendCatalogIntegrationTests
         public DataService DataService { get; }
         public string ModelPath { get; }
         public string ModelDirectory => directory;
+        public IDbContextFactory<ApplicationDbContext> DbContextFactory => dbContextFactory;
         public Task<ApplicationDbContext> CreateDbContextAsync() => dbContextFactory.CreateDbContextAsync();
 
         public DataService CreateAdditionalDataService() => new(
@@ -1531,7 +1929,7 @@ public sealed class BackendCatalogIntegrationTests
                 null!,
                 dbContextFactory,
                 Options.Create(new ModelLibraryOptions { Directories = [directory] }));
-            modelRuntime ??= new ModelRuntime();
+            modelRuntime ??= new ModelRuntime(new BackendRuntimeResolver([]));
             var configurationLoadCoordinator = new ModelConfigurationLoadCoordinator();
             var dataService = new DataService(
                 dbContextFactory,
@@ -1799,6 +2197,22 @@ public sealed class BackendCatalogIntegrationTests
 
         public void Dispose()
         {
+        }
+    }
+
+    private sealed class FixedModelDirectoryCatalog(string modelRoot) : IModelDirectoryCatalog
+    {
+        public IReadOnlyList<string> GetModelDirectories() => [modelRoot];
+    }
+
+    private sealed class CountingLocalModelCatalog : ILocalModelCatalog
+    {
+        public int ScanCount { get; private set; }
+
+        public Task<IReadOnlyList<LocalModelInfo>> ScanLocalModelsAsync(CancellationToken cancellationToken = default)
+        {
+            ScanCount++;
+            return Task.FromResult<IReadOnlyList<LocalModelInfo>>([]);
         }
     }
 }

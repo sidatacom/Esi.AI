@@ -1,6 +1,8 @@
 using Esi.AI.Backend.Abstractions;
+using Esi.AI.Backend;
 using Esi.AI.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Esi.AI.Backend.Vllm.Cuda12;
 
@@ -19,6 +21,8 @@ public sealed class VllmCuda12BackendModule : IBackendModule
     public void AddServices(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddSingleton<IBackendRuntime, VllmCuda12Runtime>();
+        services.TryAddSingleton<IDockerContainerHost, DockerContainerHost>();
+        services.AddSingleton<IBackendRuntime>(serviceProvider =>
+            new VllmCuda12Runtime(serviceProvider.GetRequiredService<IDockerContainerHost>()));
     }
 }

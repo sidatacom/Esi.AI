@@ -121,7 +121,7 @@
             <div class="model-list">
                 @foreach (var model in searchResults)
                 {
-                    <article class="model-row"><div class="model-details"><strong>@model.Id</strong><span>@model.Downloads Downloads · @model.Likes Likes · @(model.Author ?? "unbekannter Autor")</span><span>Kompatibel: @FormatBackends(model.CompatibleBackends)</span>@if (model.Tags is { Count: > 0 } tags) { <details class="model-tags"><summary>Tags anzeigen (@tags.Count)</summary><div class="model-tag-list">@foreach (var tag in tags) { <span class="model-tag">@tag</span> }</div></details> }@if (downloadOptions.TryGetValue(model.Id, out var options)) { <div class="download-options"><span class="download-options-label">Version auswählen</span>@foreach (var option in options.Options) { <button class="filter-option" type="button" @onclick="() => DownloadAsync(model.Id, option.FileName, options.Library)" disabled="@isBusy">@option.Label</button> }</div> }</div><div class="model-actions">@foreach (var target in GetDownloadTargets(model)) { <button class="secondary-button" type="button" @onclick="() => ChooseDownloadAsync(model.Id, target.Library)" disabled="@isBusy">@target.Label</button> }<a class="secondary-button" href="https://huggingface.co/@model.Id" target="_blank" rel="noopener noreferrer">Auf Hugging Face öffnen</a></div></article>
+                    <article class="model-row"><div class="model-details"><strong>@model.Id</strong><span>@model.Downloads Downloads · @model.Likes Likes · @(model.Author ?? "unbekannter Autor")</span><span>Kompatibel: @FormatBackends(model.CompatibleBackends)</span>@if (model.Tags is { Count: > 0 } tags) { <details class="model-tags"><summary>Tags anzeigen (@tags.Count)</summary><div class="model-tag-list">@foreach (var tag in tags) { <span class="model-tag">@tag</span> }</div></details> }@if (downloadOptions.TryGetValue(model.Id, out var options)) { <div class="download-options"><span class="download-options-label">Strata-Komplettset wählen</span>@if (options.Library == "strata") { <span class="download-options-label">Jede Variante enthält Main-Pack, PLE und alle Tokenizer-Dateien.</span> }@foreach (var option in options.Options) { <button class="filter-option" type="button" @onclick="() => DownloadAsync(model.Id, option.FileName, options.Library)" disabled="@isBusy">@option.Label</button> }</div> }</div><div class="model-actions">@foreach (var target in GetDownloadTargets(model)) { <button class="secondary-button" type="button" @onclick="() => ChooseDownloadAsync(model.Id, target.Library)" disabled="@isBusy">@target.Label</button> }<a class="secondary-button" href="https://huggingface.co/@model.Id" target="_blank" rel="noopener noreferrer">Auf Hugging Face öffnen</a></div></article>
                 }
             </div>
         }
@@ -201,7 +201,7 @@
     private readonly Dictionary<string, DownloadOptions> downloadOptions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> huggingFaceIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> modelDirectories = [];
-    private static readonly ConfigurationBackend[] supportedBackends = [ConfigurationBackend.Llama, ConfigurationBackend.OpenVino, ConfigurationBackend.Vllm];
+    private static readonly ConfigurationBackend[] supportedBackends = [ConfigurationBackend.Llama, ConfigurationBackend.OpenVino, ConfigurationBackend.Vllm, ConfigurationBackend.Strata];
     private string searchQuery = string.Empty;
     private string searchLibrary = "gguf";
     private string searchTask = string.Empty;
@@ -284,7 +284,7 @@
         detectedHardware.AddRange(modelStatus.Devices.Where(device => device.MemoryCapacityMiB is > 0 && !IsExcludedHardware(device.Description ?? device.Name)));
     }
     private async Task SearchAsync() { isSearching = true; hasSearched = true; message = null; try { searchResults.Clear(); var contextLength = (uint)Math.Clamp(fitContextLength, 1_024, 1_048_576); searchResults.AddRange(await DataService.SearchModelsAsync(new HuggingFaceSearchRequest(searchQuery.Trim(), Libraries: [searchLibrary], Tasks: FilterValues(searchTask), ParameterRanges: FilterValues(searchParameterRange), Languages: FilterValues(searchLanguage), Licenses: FilterValues(searchLicense), Hardware: FilterValues(searchHardware), Filters: FilterValues(searchFilters), Apps: searchApps.ToArray(), InferenceProviders: FilterValues(searchInferenceProvider), BaseOnly: baseOnly, InferenceAvailable: inferenceAvailable, Sort: searchSort, VramBudgetGiB: fitVramBudgetGiB, ContextLength: fitVramBudgetGiB is > 0 ? contextLength : null))); } catch (Exception) { message = "Die Hugging-Face-Suche ist fehlgeschlagen."; } finally { isSearching = false; } }
-    private async Task ChooseDownloadAsync(string modelId, string library) { if (library != "gguf") { await DownloadAsync(modelId, null, library); return; } try { isBusy = true; message = null; var options = await DataService.ModelDownload_ReadOptionsAsync(modelId, library); if (options.Count == 1) await DownloadAsync(modelId, options[0].FileName, library); else downloadOptions[modelId] = new DownloadOptions(library, options); } catch (Exception exception) { message = exception.Message; } finally { isBusy = false; } }
+    private async Task ChooseDownloadAsync(string modelId, string library) { if (library != "gguf" && library != "strata") { await DownloadAsync(modelId, null, library); return; } try { isBusy = true; message = null; var options = await DataService.ModelDownload_ReadOptionsAsync(modelId, library); if (options.Count == 1 && !string.IsNullOrWhiteSpace(options[0].FileName)) await DownloadAsync(modelId, options[0].FileName, library); else downloadOptions[modelId] = new DownloadOptions(library, options); } catch (Exception exception) { message = exception.Message; } finally { isBusy = false; } }
     private async Task DownloadAsync(string modelId, string? fileName, string library) { isBusy = true; message = null; try { await DataService.ModelDownload_CreateAsync(new ModelDownloadRequest(modelId, fileName, library)); downloadOptions.Remove(modelId); } catch (Exception exception) { message = exception.Message; } finally { isBusy = false; } }
     private static IReadOnlyList<DownloadTarget> GetDownloadTargets(HuggingFaceModel model)
     {
@@ -296,6 +296,8 @@
             targets.Add(new("OpenVINO herunterladen", "openvino"));
         if (backends.Contains(ConfigurationBackend.Vllm))
             targets.Add(new("Transformers herunterladen", "transformers"));
+        if (backends.Contains(ConfigurationBackend.Strata) || model.Tags?.Any(tag => tag.Equals("strata", StringComparison.OrdinalIgnoreCase)) == true)
+            targets.Add(new("Strata herunterladen", "strata"));
         return targets;
     }
     private async Task SyncHuggingFaceAsync(LocalModel model) => await SyncModelBackendAsync(model);
@@ -328,7 +330,7 @@
     private void SetHuggingFaceId(string modelPath, string? modelId) => huggingFaceIds[modelPath] = modelId ?? string.Empty;
     private static bool IsBackendAssigned(LocalModel model, ConfigurationBackend backend) => model.CompatibleBackends?.Contains(backend) == true;
     private static bool IsCompatible(LocalModel model, ConfigurationBackend backend) => IsBackendAssigned(model, backend);
-    private static string GetBackendLabel(ConfigurationBackend backend) => backend switch { ConfigurationBackend.Llama => "LLama", ConfigurationBackend.OpenVino => "OpenVINO", ConfigurationBackend.Vllm => "vLLM", _ => backend.ToString() };
+    private static string GetBackendLabel(ConfigurationBackend backend) => backend switch { ConfigurationBackend.Llama => "LLama", ConfigurationBackend.OpenVino => "OpenVINO", ConfigurationBackend.Vllm => "vLLM", ConfigurationBackend.Strata => "Strata", _ => backend.ToString() };
     private static string FormatBackends(IReadOnlyList<ConfigurationBackend>? backends)
     {
         var labels = backends?.Where(supportedBackends.Contains).Select(GetBackendLabel).ToArray() ?? [];

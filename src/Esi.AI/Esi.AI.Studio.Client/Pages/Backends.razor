@@ -418,7 +418,7 @@
                                 @if (!check.IsAvailable && !check.IsOptional && check.CanSolve)
                                 {
                                     <button class="validation-solve-button" type="button" @onclick="() => PrepareBackendPrerequisitesAsync(check.Id)" disabled="@isPreparingPrerequisites">
-                                        @(isPreparingPrerequisites ? (CurrentPrerequisiteBackend == ConfigurationBackend.Llama ? "Installing..." : "Preparing...") : CurrentPrerequisiteBackend == ConfigurationBackend.Llama ? "Install" : "Prepare")
+                                        @(isPreparingPrerequisites ? "Checking..." : "Check Docker")
                                     </button>
                                 }
                             </span>
@@ -667,7 +667,14 @@
             <div class="field-group">
                 <label class="form-label">Accelerator devices</label>
                 <div class="python-device-list">
-                    @foreach (var route in pythonDeviceRoutes.Where(route => route.Backends.Contains(activeBackend)))
+                    @{
+                        var currentDeviceRoutes = GetCurrentPythonDeviceRoutes().ToArray();
+                    }
+                    @if (currentDeviceRoutes.Length == 0)
+                    {
+                        <p class="text-muted">No compatible accelerator devices were detected for this backend selection.</p>
+                    }
+                    @foreach (var route in currentDeviceRoutes)
                     {
                         var isSelected = pythonForm.IsDeviceSelected(route.Value);
                         <div class="gpu-row">
@@ -677,8 +684,12 @@
                                        checked="@isSelected"
                                        @onchange="async eventArgs => await SetPythonDeviceSelectedAsync(route.Value, eventArgs.Value is true)" />
                                 <label class="gpu-name" for="python-device-@route.Value">
-                                    <strong>@route.Label</strong>
-                                    <span>@route.Value · @route.Vendor · @route.Driver</span>
+                                    <strong>@GetDeviceDisplayName(route.Label)</strong>
+                                    <span>
+                                        <span class="device-route">@GetDeviceRouteLabel(route.Value)</span>
+                                        <span>@GetDeviceVendorLabel(route.Vendor)</span>
+                                        <span>@GetDeviceDriverLabel(route)</span>
+                                    </span>
                                 </label>
                             </div>
                             <div class="weight-field">
@@ -716,29 +727,69 @@
 @if (IsPythonBackendTab(activeBackend))
 {
     <section class="config-panel">
-        <div class="section-heading"><div><p class="eyebrow">PYTHON INFERENCE SERVER</p><h2>Load configuration</h2></div><span class="step-label">01</span></div>
+        <div class="section-heading"><div><p class="eyebrow">@(activeBackend == BackendTab.StrataIntel ? "STRATA DOCKER CONTAINER" : "VLLM DOCKER CONTAINER")</p><h2>Load configuration</h2></div><span class="step-label">01</span></div>
         <div class="field-row">
             <div class="field-group"><label class="form-label" for="python-model">Model path or Hugging Face ID</label><InputText id="python-model" class="form-control" @bind-Value="pythonForm.ModelPath" @bind-Value:after="SaveSettingsAsync" placeholder="Qwen/Qwen3.8-Flash-Next" /></div>
-            <div class="field-group"><label class="form-label" for="python-executable">Python environment</label><InputSelect id="python-executable" class="form-select" @bind-Value="pythonForm.PythonExecutable" @bind-Value:after="HandlePythonExecutableChangedAsync">
-                @foreach (var option in PythonExecutableOptions)
+        </div>
+        @if (activeBackend == BackendTab.StrataIntel)
+        {
+            <div class="field-row">
+                @foreach (var parameter in pythonForm.Strata.Definitions)
                 {
-                    <option value="@option.Value">@option.Label</option>
+                    var inputId = $"strata-{parameter.Key}";
+                    @if (parameter.Kind == BackendParameterKind.Boolean)
+                    {
+                        <label class="setting-toggle">
+                            <input id="@inputId"
+                                   type="checkbox"
+                                   checked="@(Convert.ToBoolean(pythonForm.Strata.GetValue(parameter.Key)))"
+                                   @onchange="eventArgs => SetStrataParameterAsync(parameter, eventArgs)" />
+                            @parameter.Label
+                        </label>
+                    }
+                    else
+                    {
+                        <div class="field-group">
+                            <label class="form-label" for="@inputId">@parameter.Label</label>
+                            @if (parameter.Kind == BackendParameterKind.Select)
+                            {
+                                <select id="@inputId"
+                                        class="form-select"
+                                        value="@pythonForm.Strata.GetValue(parameter.Key)"
+                                        @onchange="eventArgs => SetStrataParameterAsync(parameter, eventArgs)">
+                                    @foreach (var option in parameter.Options ?? [])
+                                    {
+                                        <option value="@option.Value">@option.Label</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <input id="@inputId"
+                                       class="form-control"
+                                       type="@(parameter.Kind == BackendParameterKind.Integer ? "number" : "text")"
+                                       min="@parameter.MinimumValue"
+                                       value="@pythonForm.Strata.GetValue(parameter.Key)"
+                                       @onchange="eventArgs => SetStrataParameterAsync(parameter, eventArgs)" />
+                            }
+                        </div>
+                    }
                 }
-            </InputSelect></div>
-        </div>
-        <div class="field-row">
-            <div class="field-group"><label class="form-label" for="python-context">Max model length</label><InputNumber id="python-context" class="form-control" @bind-Value="pythonForm.MaxModelLength" @bind-Value:after="SaveSettingsAsync" /></div>
-            <div class="field-group"><label class="form-label" for="python-tp">Tensor parallel size</label><InputNumber id="python-tp" class="form-control" @bind-Value="pythonForm.TensorParallelSize" @bind-Value:after="SaveSettingsAsync" /></div>
-            <div class="field-group"><label class="form-label" for="python-gpu-memory">GPU memory utilization (%)</label><InputNumber id="python-gpu-memory" class="form-control" @bind-Value="pythonForm.GpuMemoryUtilization" @bind-Value:after="SaveSettingsAsync" /></div>
-        </div>
-        <div class="field-row">
-            <div class="field-group"><label class="form-label" for="python-max-input-tokens">Maximum input tokens</label><InputNumber id="python-max-input-tokens" class="form-control" @bind-Value="pythonForm.MaxInputTokens" @bind-Value:after="SaveSettingsAsync" /></div>
-            <div class="field-group"><label class="form-label" for="python-max-output-tokens">Maximum output tokens</label><InputNumber id="python-max-output-tokens" class="form-control" @bind-Value="pythonForm.MaxOutputTokens" @bind-Value:after="SaveSettingsAsync" /></div>
-        </div>
-        <p class="form-text">The effective input limit is capped to the remaining context after the output limit.</p>
-        <label class="setting-toggle"><InputCheckbox @bind-Value="pythonForm.TrustRemoteCode" @bind-Value:after="SaveSettingsAsync" /> Trust remote code</label>
+            </div>
+        }
         @if (IsVllmBackendTab(activeBackend))
         {
+            <div class="field-row">
+                <div class="field-group"><label class="form-label" for="python-context">Max model length</label><InputNumber id="python-context" class="form-control" @bind-Value="pythonForm.MaxModelLength" @bind-Value:after="SaveSettingsAsync" /></div>
+                <div class="field-group"><label class="form-label" for="python-tp">Tensor parallel size</label><InputNumber id="python-tp" class="form-control" @bind-Value="pythonForm.TensorParallelSize" @bind-Value:after="SaveSettingsAsync" /></div>
+                <div class="field-group"><label class="form-label" for="python-gpu-memory">GPU memory utilization (%)</label><InputNumber id="python-gpu-memory" class="form-control" @bind-Value="pythonForm.GpuMemoryUtilization" @bind-Value:after="SaveSettingsAsync" /></div>
+            </div>
+            <div class="field-row">
+                <div class="field-group"><label class="form-label" for="python-max-input-tokens">Maximum input tokens</label><InputNumber id="python-max-input-tokens" class="form-control" @bind-Value="pythonForm.MaxInputTokens" @bind-Value:after="SaveSettingsAsync" /></div>
+                <div class="field-group"><label class="form-label" for="python-max-output-tokens">Maximum output tokens</label><InputNumber id="python-max-output-tokens" class="form-control" @bind-Value="pythonForm.MaxOutputTokens" @bind-Value:after="SaveSettingsAsync" /></div>
+            </div>
+            <p class="form-text">The effective input limit is capped to the remaining context after the output limit.</p>
+            <label class="setting-toggle"><InputCheckbox @bind-Value="pythonForm.TrustRemoteCode" @bind-Value:after="SaveSettingsAsync" /> Trust remote code</label>
             <div class="field-row">
                 <div class="field-group"><label class="form-label" for="python-quantization">Quantization</label><InputSelect id="python-quantization" class="form-select" @bind-Value="pythonForm.Quantization" @bind-Value:after="SaveSettingsAsync">
                     <option value="">Automatic (model config)</option>
@@ -754,14 +805,44 @@
                 <div class="field-group"><label class="form-label" for="python-batched-tokens">Maximum batched tokens</label><InputNumber id="python-batched-tokens" class="form-control" @bind-Value="pythonForm.MaxNumBatchedTokens" @bind-Value:after="SaveSettingsAsync" /></div>
             </div>
             <label class="setting-toggle"><InputCheckbox @bind-Value="pythonForm.EnablePrefixCaching" @bind-Value:after="SaveSettingsAsync" /> Enable prefix caching</label>
+            <label class="setting-toggle"><InputCheckbox @bind-Value="pythonForm.SupportsImageInput" @bind-Value:after="SaveSettingsAsync" /> Model accepts image input</label>
+            <div class="field-group"><label class="form-label" for="vllm-tool-parser">Tool-call parser</label><InputText id="vllm-tool-parser" class="form-control" @bind-Value="pythonForm.ToolCallParser" @bind-Value:after="SaveSettingsAsync" /></div>
+            <label class="setting-toggle">
+                <InputCheckbox @bind-Value="pythonForm.EnableBf16MtpDraft" @bind-Value:after="SaveSettingsAsync" />
+                Legacy BF16 MTP compatibility patch
+            </label>
+            @if (pythonForm.EnableBf16MtpDraft)
+            {
+                <p class="form-text validation-summary-error">The pinned upstream vLLM XPU image does not include this former host-side patch. Disable it before loading.</p>
+            }
             @if (activeBackend == BackendTab.VllmXpu)
             {
                 <label class="setting-toggle"><InputCheckbox @bind-Value="pythonForm.EnableXpuGraph" @bind-Value:after="SaveSettingsAsync" /> Enable XPU graph mode</label>
-                <label class="setting-toggle"><InputCheckbox @bind-Value="pythonForm.EnableBf16MtpDraft" @bind-Value:after="SaveSettingsAsync" /> Keep MTP draft layers in BF16</label>
                 <div class="field-row">
                     <div class="field-group"><label class="form-label" for="xpu-device-selector">ONEAPI device selector</label><InputText id="xpu-device-selector" class="form-control" @bind-Value="pythonForm.OneApiDeviceSelector" @bind-Value:after="SaveSettingsAsync" /></div>
                     <div class="field-group"><label class="form-label" for="xpu-flat-hierarchy">ZE flat device hierarchy</label><InputText id="xpu-flat-hierarchy" class="form-control" @bind-Value="pythonForm.ZeFlatDeviceHierarchy" @bind-Value:after="SaveSettingsAsync" /></div>
                     <div class="field-group"><label class="form-label" for="xpu-allocator-config">PyTorch allocator</label><InputText id="xpu-allocator-config" class="form-control" @bind-Value="pythonForm.PyTorchAllocatorConfig" @bind-Value:after="SaveSettingsAsync" /></div>
+                </div>
+                <div class="field-row">
+                    <div class="field-group">
+                        <label class="form-label" for="xpu-safetensors-load-strategy">Safetensors load strategy</label>
+                        <InputSelect id="xpu-safetensors-load-strategy" class="form-select" @bind-Value="pythonForm.SafetensorsLoadStrategy" @bind-Value:after="SaveSettingsAsync">
+                            <option value="">Model default</option>
+                            <option value="lazy">Lazy</option>
+                            <option value="eager">Eager</option>
+                            <option value="prefetch">Prefetch</option>
+                            <option value="torchao">TorchAO</option>
+                        </InputSelect>
+                    </div>
+                    <label class="setting-toggle"><InputCheckbox @bind-Value="pythonForm.LanguageModelOnly" @bind-Value:after="SaveSettingsAsync" /> Language model only</label>
+                    <label class="setting-toggle"><InputCheckbox @bind-Value="pythonForm.EnableChunkedPrefill" @bind-Value:after="SaveSettingsAsync" /> Enable chunked prefill</label>
+                </div>
+                <div class="field-row">
+                    <div class="field-group">
+                        <label class="form-label" for="xpu-compilation-config">Compilation config JSON</label>
+                        <InputText id="xpu-compilation-config" class="form-control" @bind-Value="pythonForm.CompilationConfigJson" @bind-Value:after="SaveSettingsAsync" placeholder='{"cudagraph_mode":"NONE"}' />
+                        <span class="picker-note">When set, this overrides the XPU graph-mode toggle.</span>
+                    </div>
                 </div>
                 <div class="field-row">
                     <div class="field-group"><label class="form-label" for="xpu-ccl-ipc">CCL ZE IPC exchange</label><InputText id="xpu-ccl-ipc" class="form-control" @bind-Value="pythonForm.CclZeIpcExchange" @bind-Value:after="SaveSettingsAsync" /></div>
@@ -849,7 +930,7 @@
         </details>
 
         <details class="settings-panel">
-            <summary>LLamaSharp model options</summary>
+            <summary>llama.cpp model options</summary>
             <div class="field-row">
                 <div class="field-group"><label class="form-label">Context type</label><InputSelect class="form-select" @bind-Value="llamaAdvancedState.ContextType" @bind-Value:after="SaveSettingsAsync"><option value="Default">Default</option><option value="Mtp">MTP</option></InputSelect></div>
                 <div class="field-group"><label class="form-label">KV type K</label><InputSelect class="form-select" @bind-Value="llamaAdvancedState.TypeK" @bind-Value:after="SaveSettingsAsync"><option value="">Model default</option><option value="F16">F16</option><option value="Q8_0">Q8_0</option><option value="Q4_K">Q4_K</option></InputSelect></div>
@@ -910,7 +991,7 @@ else if (activeBackend == BackendTab.OpenVino)
         <section class="config-panel">
             <div class="section-heading">
                 <div>
-                    <p class="eyebrow">OPENVINO RUNTIME</p>
+                    <p class="eyebrow">OPENVINO GENAI DOCKER CONTAINER</p>
                     <h2>Load configuration</h2>
                 </div>
                 @if (selectedProfileId.HasValue)
@@ -994,8 +1075,8 @@ else if (activeBackend == BackendTab.OpenVino)
     <RuntimeTelemetry>
 @if (IsPythonBackendTab(activeBackend))
 {
-    var isActivePythonRuntimeLoaded = DisplayedLoadedModels.Any(model =>
-        model.Backend == ConfigurationBackend.Vllm &&
+    var isActiveBackendRuntimeLoaded = DisplayedLoadedModels.Any(model =>
+        model.Backend == GetConfigurationBackend(activeBackend) &&
         model.IsModelLoaded &&
         !model.IsLoading &&
         (string.IsNullOrWhiteSpace(model.BackendVariantId) ||
@@ -1008,25 +1089,30 @@ else if (activeBackend == BackendTab.OpenVino)
         </section>
     }
     <section class="telemetry-panel">
-        <div class="section-heading"><div><p class="eyebrow">RUNTIME TELEMETRY</p><h2>Python engine status</h2></div></div>
+        <div class="section-heading"><div><p class="eyebrow">RUNTIME TELEMETRY</p><h2>@(activeBackend == BackendTab.StrataIntel ? "Strata container status" : "vLLM container status")</h2></div></div>
         <dl class="telemetry-grid">
             <dt>Engine</dt><dd>@GetBackendLabel(activeBackend)</dd>
-            <dt>Python executable</dt><dd>@pythonForm.PythonExecutable</dd>
+            <dt>Docker image</dt><dd>@GetContainerImageLabel(activeBackend)</dd>
             <dt>Model</dt><dd>@(string.IsNullOrWhiteSpace(pythonForm.ModelPath) ? "Not selected" : pythonForm.ModelPath)</dd>
-            <dt>Transport</dt><dd>Local gRPC bridge</dd>
-            <dt>Runtime</dt><dd class="diagnostic-@(isPythonLoading || isActivePythonRuntimeLoaded ? "ok" : "error")">@(isPythonLoading ? "Starting" : isActivePythonRuntimeLoaded ? "Ready" : "Not running")</dd>
+            <dt>Transport</dt><dd>Docker container with OpenAI-compatible HTTP API</dd>
+            <dt>Runtime</dt><dd class="diagnostic-@(isPythonLoading || isActiveBackendRuntimeLoaded ? "ok" : "error")">@(isPythonLoading ? "Starting" : isActiveBackendRuntimeLoaded ? "Ready" : "Not running")</dd>
         </dl>
     </section>
 }
 @if (IsLlamaBackendTab(activeBackend))
 {
-    var isActiveLlamaRuntimeLoaded = string.Equals(loadStatus?.BackendVariantId, CurrentBackendViewData.RuntimeId, StringComparison.OrdinalIgnoreCase);
+    var isActiveLlamaRuntimeLoaded = DisplayedLoadedModels.Any(model =>
+        string.Equals(model.BackendVariantId, CurrentBackendViewData.RuntimeId, StringComparison.OrdinalIgnoreCase) &&
+        model.IsModelLoaded &&
+        !model.IsLoading);
     <section class="telemetry-panel">
-        <div class="section-heading"><div><p class="eyebrow">RUNTIME TELEMETRY</p><h2>Llama runtime status</h2></div></div>
+        <div class="section-heading"><div><p class="eyebrow">RUNTIME TELEMETRY</p><h2>Llama container status</h2></div></div>
         <dl class="telemetry-grid">
             <dt>Engine</dt><dd>@CurrentBackendViewData.Label</dd>
             <dt>Backend</dt><dd>@llamaState.Backend</dd>
+            <dt>Docker image</dt><dd>@GetContainerImageLabel(activeBackend)</dd>
             <dt>Model</dt><dd>@(string.IsNullOrWhiteSpace(llamaState.ModelPath) ? "Not selected" : Path.GetFileName(llamaState.ModelPath))</dd>
+            <dt>Transport</dt><dd>Docker container with OpenAI-compatible HTTP API</dd>
             <dt>Runtime</dt><dd class="diagnostic-@(isLoading || isActiveLlamaRuntimeLoaded ? "ok" : "error")">@(isLoading ? "Loading" : isActiveLlamaRuntimeLoaded ? "Ready" : "Not running")</dd>
         </dl>
     </section>
@@ -1034,7 +1120,7 @@ else if (activeBackend == BackendTab.OpenVino)
 @if (activeBackend == BackendTab.OpenVino)
 {
     <section class="telemetry-panel">
-        <div class="section-heading"><div><p class="eyebrow">RUNTIME TELEMETRY</p><h2>OpenVINO status</h2></div></div>
+        <div class="section-heading"><div><p class="eyebrow">RUNTIME TELEMETRY</p><h2>OpenVINO GenAI container status</h2></div></div>
         <dl class="telemetry-grid">
             @if (openVinoDiagnostics is not null)
             {
@@ -1043,9 +1129,13 @@ else if (activeBackend == BackendTab.OpenVino)
                     <dt>@check.Name</dt><dd class="diagnostic-@(check.IsAvailable ? "ok" : "error")">@(check.IsAvailable ? "Available" : "Missing") - @check.Detail</dd>
                 }
             }
+            <dt>Docker image</dt><dd>@GetContainerImageLabel(activeBackend)</dd>
+            <dt>Transport</dt><dd>Docker container with OpenAI-compatible HTTP API</dd>
             <dt>Device</dt><dd>@openVinoState.Device</dd>
             <dt>Model</dt><dd>@(string.IsNullOrWhiteSpace(openVinoState.ModelPath) ? "Not selected" : Path.GetFileName(openVinoState.ModelPath.TrimEnd(Path.DirectorySeparatorChar)))</dd>
-            <dt>Runtime</dt><dd>@(openVinoStatus ?? "Ready for model loading")</dd>
+            <dt>Runtime</dt><dd class="diagnostic-@(isOpenVinoLoading || isOpenVinoModelLoaded ? "ok" : "error")">
+                @(isOpenVinoLoading ? "Starting" : isOpenVinoModelLoaded ? "Ready" : openVinoStatus ?? "Not running")
+            </dd>
         </dl>
     </section>
 }
@@ -1079,6 +1169,7 @@ else if (activeBackend == BackendTab.OpenVino)
     }
     private IReadOnlyList<BackendAcceleratorDevice> llamaRoutingDevices = [];
     private readonly HashSet<BackendTab> enabledBackendTabs = BackendTabOptions.Select(option => option.Backend).ToHashSet();
+    private readonly Dictionary<BackendTab, string> pythonModelPaths = [];
     private bool isBackendVisibilityLoaded;
     private PythonState pythonForm => pageState.Python;
     private bool isPythonLoading;
@@ -1087,10 +1178,8 @@ else if (activeBackend == BackendTab.OpenVino)
     private bool isOpenVinoLoading;
     private bool isOpenVinoModelLoaded;
     private bool isOpenVinoProfilePathDirty;
-    private bool isCheckingOpenVino;
     private bool isCheckingBackendRequirements;
     private bool isDisposed;
-    private bool isCheckingPrerequisites;
     private bool isPreparingPrerequisites;
     private string? prerequisiteOutput;
     private string? solvingCheckId;
@@ -1116,7 +1205,7 @@ else if (activeBackend == BackendTab.OpenVino)
     private double profileTimeoutBaseSeconds = 120;
     private double profileTimeoutSecondsPerTool = 1;
     private double profileTimeoutSecondsPerPrefillToken = .01;
-    private readonly Dictionary<BackendTab, Guid> selectedProfileIds = [];
+    private Dictionary<BackendTab, Guid> selectedProfileIds => pageState.SelectedProfileIds;
 
     private bool IsOpenVinoValidationReady => openVinoDiagnostics?.IsGpuReady == true || openVinoDiagnostics?.IsNpuReady == true;
     private string GetOpenVinoValidationMessage() => openVinoDiagnostics?.Error ?? string.Join(" ", openVinoDiagnostics?.Checks
@@ -1177,6 +1266,11 @@ else if (activeBackend == BackendTab.OpenVino)
         enabledBackendTabs.UnionWith(BackendTabOptions
             .Where(option => configuredIds is null || configuredIds.Contains(option.Id, StringComparer.OrdinalIgnoreCase))
             .Select(option => option.Backend));
+        if (configuredIds is not null)
+        {
+            if (!enabledBackendTabs.Contains(BackendTab.StrataIntel))
+                enabledBackendTabs.Add(BackendTab.StrataIntel);
+        }
         if (enabledBackendTabs.Count == 0)
             enabledBackendTabs.UnionWith(BackendTabOptions.Select(option => option.Backend));
 
@@ -1257,24 +1351,71 @@ else if (activeBackend == BackendTab.OpenVino)
     {
         BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => isLoading || !IsBackendPrerequisitesReady || !string.Equals(Path.GetExtension(CurrentModelPath), ".gguf", StringComparison.OrdinalIgnoreCase),
         BackendTab.OpenVino => isOpenVinoLoading || isOpenVinoProfilePathDirty || !IsOpenVinoValidationReady || string.IsNullOrWhiteSpace(openVinoState.Device),
-        BackendTab.VllmCuda12 or BackendTab.VllmXpu => isPythonLoading || !IsBackendPrerequisitesReady,
+        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel => isPythonLoading || !IsBackendPrerequisitesReady,
         _ => true
     };
 
     private string GetLoadButtonLabel() => activeBackend switch
     {
-        BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => isLoading ? "Loading model..." : "Load model",
+        BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => isLoading ? "Starting Llama container..." : "Load model",
         BackendTab.OpenVino => isOpenVinoLoading ? "Loading model..." : "Load model",
-        BackendTab.VllmCuda12 or BackendTab.VllmXpu => isPythonLoading ? "Starting server..." : "Start Python backend",
+        BackendTab.VllmCuda12 or BackendTab.VllmXpu => isPythonLoading ? "Starting vLLM container..." : "Load vLLM model",
+        BackendTab.StrataIntel => isPythonLoading ? "Starting Strata container..." : "Load Strata model",
         _ => "Load model"
     };
 
     private static string GetBackendLabel(BackendTab backend) =>
         BackendTabOptions.First(option => option.Backend == backend).Label;
 
+    private string GetContainerImageLabel(BackendTab backend) => backend switch
+    {
+        BackendTab.LlamaCuda12 => "ghcr.io/ggml-org/llama.cpp:server-cuda",
+        BackendTab.LlamaSycl => "ghcr.io/ggml-org/llama.cpp:server-intel",
+        BackendTab.LlamaVulkan => "ghcr.io/ggml-org/llama.cpp:server-vulkan",
+        BackendTab.OpenVino => "openvino/model_server:latest-gpu",
+        BackendTab.VllmCuda12 => "vllm/vllm-openai:v0.28.0",
+        BackendTab.VllmXpu => "vllm/vllm-openai-xpu:v0.28.0",
+        BackendTab.StrataIntel when string.Equals(pythonForm.Strata.Get<string>("backend"), "nvidia", StringComparison.OrdinalIgnoreCase) =>
+            "ghcr.io/niko1221/strata:0.2.24-cuda12",
+        BackendTab.StrataIntel => "ghcr.io/niko1221/strata:0.2.24-sycl",
+        _ => "Docker container"
+    };
+
+    private static string GetDeviceDisplayName(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+            return "Unbekanntes Gerät";
+
+        return label.Replace("(R)", string.Empty, StringComparison.Ordinal)
+            .Replace("(TM)", string.Empty, StringComparison.Ordinal)
+            .Replace("  ", " ", StringComparison.Ordinal)
+            .Trim();
+    }
+
+    private static string GetDeviceRouteLabel(string route)
+    {
+        var separator = route.IndexOf(':');
+        if (separator < 0 || separator == route.Length - 1)
+            return route;
+
+        var family = route[..separator].ToUpperInvariant();
+        return $"{family} Gerät {route[(separator + 1)..]}";
+    }
+
+    private static string GetDeviceVendorLabel(string? vendor) =>
+        string.IsNullOrWhiteSpace(vendor) ? "Unbekannter Hersteller" : vendor.Trim();
+
+    private static string GetDeviceDriverLabel(PythonDeviceRoute route) =>
+        route.Driver.Contains("level zero", StringComparison.OrdinalIgnoreCase)
+            ? "Level Zero"
+            : string.IsNullOrWhiteSpace(route.Driver)
+                ? "Standardtreiber"
+                : route.Driver.Trim();
+
     private static bool IsVllmBackendStatus(ModelLoadStatus status) =>
         string.Equals(status.Backend, "vLLM", StringComparison.OrdinalIgnoreCase) ||
-        status.BackendVariantId.StartsWith("vllm.", StringComparison.OrdinalIgnoreCase);
+        status.BackendVariantId.StartsWith("vllm.", StringComparison.OrdinalIgnoreCase) ||
+        status.BackendVariantId.StartsWith("strata.", StringComparison.OrdinalIgnoreCase);
 
     private async Task OpenMatrixRequirementsDialogAsync(string backend, string vendor)
     {
@@ -1316,7 +1457,7 @@ else if (activeBackend == BackendTab.OpenVino)
 
         var route = GetMatrixDeviceRoute(matrixDialogVendor);
         matrixDialogDiagnostics = await DataService.GetBackendPrerequisitesAsync(
-            GetConfigurationBackend(backend), pythonForm.PythonExecutable,
+            GetConfigurationBackend(backend),
             devices: (IsPythonBackendTab(backend) || IsLlamaBackendTab(backend)) && route is not null
                 ? [IsLlamaBackendTab(backend) && matrixDialogVendor == "Intel / XPU" ? "sycl:0" : route]
                 : null);
@@ -1337,6 +1478,8 @@ else if (activeBackend == BackendTab.OpenVino)
         ("LLama / Vulkan", "AMD / ROCm") => true,
         ("vLLM / CUDA 12", "NVIDIA / CUDA") => true,
         ("vLLM / Intel XPU", "Intel / XPU") => true,
+        ("Strata", "NVIDIA / CUDA") => true,
+        ("Strata", "Intel / XPU") => true,
         _ => false
     };
 
@@ -1356,6 +1499,7 @@ else if (activeBackend == BackendTab.OpenVino)
                 ConfigurationBackend.Vllm => entry.Vendor.Equals("Intel / XPU", StringComparison.OrdinalIgnoreCase)
                     ? BackendTab.VllmXpu
                     : BackendTab.VllmCuda12,
+                ConfigurationBackend.Strata => BackendTab.StrataIntel,
                 ConfigurationBackend.OpenVino => BackendTab.OpenVino,
                 _ => (BackendTab?)null
             };
@@ -1372,8 +1516,12 @@ else if (activeBackend == BackendTab.OpenVino)
         _ = RefreshMatrixRequirementActionsAsync();
 
         var backendId = BackendTabOptions.Single(option => option.Backend == activeBackend).Id;
+        var strataVendor = string.Equals(pythonForm.Strata.Get<string>("backend"), "nvidia", StringComparison.OrdinalIgnoreCase)
+            ? "NVIDIA / CUDA"
+            : "Intel / XPU";
         var matchingEntry = state.Entries.FirstOrDefault(entry =>
-            entry.BackendId.Equals(backendId, StringComparison.OrdinalIgnoreCase));
+            entry.BackendId.Equals(backendId, StringComparison.OrdinalIgnoreCase) &&
+            (activeBackend != BackendTab.StrataIntel || entry.Vendor.Equals(strataVendor, StringComparison.OrdinalIgnoreCase)));
         if (activeBackend == BackendTab.OpenVino)
         {
             openVinoDiagnostics = matchingEntry?.OpenVinoDiagnostics;
@@ -1435,20 +1583,25 @@ else if (activeBackend == BackendTab.OpenVino)
         "OpenVINO" => BackendTab.OpenVino,
         "vLLM / CUDA 12" => BackendTab.VllmCuda12,
         "vLLM / Intel XPU" => BackendTab.VllmXpu,
+        "Strata" => BackendTab.StrataIntel,
         _ => null
     };
 
     private IReadOnlyList<BackendRequirementTile> GetMatrixRequirementTiles(string vendor) =>
         BackendTabOptions.Select(option => option.Backend)
+            .Where(backend => BackendGpuSupportMatrix.Any(row =>
+                row.Backend.Equals(GetMatrixRowName(backend), StringComparison.OrdinalIgnoreCase)))
             .Select(backend =>
             {
-                var row = GetMatrixRow(backend, vendor);
+                var row = GetMatrixRow(backend);
                 var supportStatus = GetMatrixSupportStatus(row, vendor);
                 var isSupported = !supportStatus.StartsWith("Not ", StringComparison.OrdinalIgnoreCase);
                 var canSolve = isSupported && (IsLlamaBackendTab(backend) && CanSolveMatrixBackend(vendor) || IsPythonBackendTab(backend) && GetMatrixDeviceRoute(vendor) is not null || backend == BackendTab.OpenVino && vendor == "Intel / XPU");
                 var canOpen = isSupported && (canSolve || IsLlamaBackendTab(backend));
                 var detail = canSolve
-                    ? $"Use the {vendor} driver route and solve the isolated {GetBackendLabel(backend)} environment."
+                    ? backend == BackendTab.StrataIntel
+                        ? $"Download the signed Strata engine for {vendor}. The native CLI path does not require Docker or change host drivers."
+                        : $"Use the {vendor} driver route and solve the isolated {GetBackendLabel(backend)} environment."
                     : isSupported
                         ? $"Open the {GetBackendLabel(backend)} tab with the {vendor} context."
                         : "This backend is not available for the selected vendor in the current environment.";
@@ -1456,9 +1609,13 @@ else if (activeBackend == BackendTab.OpenVino)
             })
             .ToArray();
 
-    private static BackendGpuSupportRow GetMatrixRow(BackendTab backend, string vendor)
+    private static BackendGpuSupportRow GetMatrixRow(BackendTab backend) =>
+        BackendGpuSupportMatrix.Single(row =>
+            row.Backend.Equals(GetMatrixRowName(backend), StringComparison.OrdinalIgnoreCase));
+
+    private static string GetMatrixRowName(BackendTab backend)
     {
-        var rowName = backend switch
+        return backend switch
         {
             BackendTab.LlamaVulkan => "LLama / Vulkan",
             BackendTab.LlamaCuda12 => "LLama / CUDA 12",
@@ -1467,7 +1624,6 @@ else if (activeBackend == BackendTab.OpenVino)
             BackendTab.VllmXpu => "vLLM / Intel XPU",
             _ => GetBackendLabel(backend)
         };
-        return BackendGpuSupportMatrix.Single(row => row.Backend.Equals(rowName, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task SolveMatrixBackendAsync(BackendTab backend)
@@ -1491,8 +1647,11 @@ else if (activeBackend == BackendTab.OpenVino)
             if (IsPythonBackendTab(backend))
             {
                 await RefreshBackendPrerequisitesAsync();
-                if (!IsBackendPrerequisitesReady)
-                    await PrepareBackendPrerequisitesAsync();
+                var routeNeedsPreparation = backend == BackendTab.StrataIntel
+                    ? matrixDialogDiagnostics?.IsReady == false
+                    : !IsBackendPrerequisitesReady;
+                if (routeNeedsPreparation)
+                    await PrepareBackendPrerequisitesAsync(requestedDevices: route is null ? null : [route]);
                 await RefreshMatrixDialogDiagnosticsAsync();
                 matrixDialogStatus = $"{GetBackendLabel(backend)} requirements checked for {matrixDialogVendor}.";
             }
@@ -1625,7 +1784,8 @@ else if (activeBackend == BackendTab.OpenVino)
             {
                 BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => LoadModelAsync(),
                 BackendTab.OpenVino => LoadOpenVinoModelAsync(),
-                BackendTab.VllmCuda12 or BackendTab.VllmXpu => LoadPythonModelAsync(),
+                BackendTab.VllmCuda12 or BackendTab.VllmXpu => LoadVllmModelAsync(),
+                BackendTab.StrataIntel => LoadStrataModelAsync(),
                 _ => Task.FromResult(false)
             });
         }
@@ -1662,17 +1822,23 @@ else if (activeBackend == BackendTab.OpenVino)
     private async Task ClearModelLoadItems()
     {
         var model = optimisticLoadingModel ?? DisplayedLoadedModels.FirstOrDefault(IsFailedModelLoad);
-        if (model is not null)
+        if (model is null)
         {
-            try
-            {
-                loadStatus = await DataService.UnloadModelAsync(model.ModelPath, model.Backend);
-            }
-            catch (Exception exception)
-            {
-                statusMessage = exception.Message;
-                return;
-            }
+            optimisticLoadingModel = null;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        try
+        {
+            loadStatus = model.IsModelLoaded
+                ? await DataService.UnloadModelAsync(model.ModelPath, model.Backend)
+                : await DataService.LoadedModel_ReadAsync();
+        }
+        catch (Exception exception)
+        {
+            statusMessage = exception.Message;
+            return;
         }
 
         optimisticLoadingModel = null;
@@ -1711,7 +1877,7 @@ else if (activeBackend == BackendTab.OpenVino)
             IsModelLoaded: false);
     }
 
-    private async Task<bool> LoadPythonModelAsync()
+    private async Task<bool> LoadVllmModelAsync()
     {
         var backend = GetConfigurationBackend(activeBackend);
         var backendName = GetBackendLabel(activeBackend);
@@ -1720,7 +1886,7 @@ else if (activeBackend == BackendTab.OpenVino)
         await InvokeAsync(StateHasChanged);
         try
         {
-            var result = await DataService.LoadPythonModelAsync(pythonForm.ToRequest(backend, CurrentBackendVariantId));
+            var result = await DataService.LoadVllmModelAsync(pythonForm.ToRequest(backend, CurrentBackendVariantId));
             if (!string.IsNullOrWhiteSpace(result.LoadLog))
                 backendLoadLogs[backend] = result.LoadLog;
             pythonStatus = result.IsModelLoaded
@@ -1742,9 +1908,52 @@ else if (activeBackend == BackendTab.OpenVino)
         }
     }
 
+    private async Task<bool> LoadStrataModelAsync()
+    {
+        if (selectedProfileId is not Guid profileId)
+        {
+            statusMessage = "Select a Strata configuration before loading.";
+            return false;
+        }
+        var model = databaseModels.FirstOrDefault(item =>
+            string.Equals(item.Path, CurrentModelPath, StringComparison.OrdinalIgnoreCase));
+        if (model is null)
+        {
+            statusMessage = "The selected Strata model is not available in the model catalog.";
+            return false;
+        }
+
+        isPythonLoading = true;
+        pythonStatus = null;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var result = await DataService.LoadConfiguredModelAsync(
+                new ApplicationModelLoadRequest(model.Id, profileId));
+            pythonStatus = result.IsModelLoaded
+                ? $"{GetBackendLabel(activeBackend)} is ready."
+                : $"{GetBackendLabel(activeBackend)} could not be loaded.";
+            statusMessage = result.IsModelLoaded ? null : pythonStatus;
+            if (!string.IsNullOrWhiteSpace(result.LoadLog))
+                backendLoadLogs[GetConfigurationBackend(activeBackend)] = result.LoadLog;
+            return result.IsModelLoaded;
+        }
+        catch (Exception exception)
+        {
+            pythonStatus = exception.Message;
+            statusMessage = pythonStatus;
+            backendLoadLogs[GetConfigurationBackend(activeBackend)] = exception.ToString();
+            return false;
+        }
+        finally
+        {
+            isPythonLoading = false;
+        }
+    }
+
     private async Task RefreshLlamaRoutingDevicesAsync()
     {
-        if (IsVllmBackendTab(activeBackend))
+        if (IsVllmBackendTab(activeBackend) || activeBackend == BackendTab.StrataIntel)
         {
             var vllmVariantId = BackendTabOptions.Single(option => option.Backend == activeBackend).Id;
             try
@@ -1782,17 +1991,9 @@ else if (activeBackend == BackendTab.OpenVino)
 
     private async Task RefreshOpenVinoDiagnosticsAsync()
     {
-        isCheckingOpenVino = true;
-        try
-        {
-            openVinoDiagnostics = await DataService.GetDiagnosticsAsync();
-            SyncOpenVinoDevices();
-            await RefreshMatrixRequirementActionsAsync();
-        }
-        finally
-        {
-            isCheckingOpenVino = false;
-        }
+        openVinoDiagnostics = await DataService.GetDiagnosticsAsync();
+        SyncOpenVinoDevices();
+        await RefreshMatrixRequirementActionsAsync();
     }
 
     private async Task RefreshBackendPrerequisitesAsync()
@@ -1800,35 +2001,17 @@ else if (activeBackend == BackendTab.OpenVino)
         if (activeBackend == BackendTab.OpenVino)
             return;
 
-        isCheckingPrerequisites = true;
         try
         {
             backendPrerequisites = await DataService.GetBackendPrerequisitesAsync(
                 CurrentPrerequisiteBackend,
-                pythonForm.PythonExecutable,
-                devices: IsLlamaBackendTab(activeBackend) ? GetLlamaPrerequisiteDevices(llamaState.Backend) : pythonForm.SelectedDevices);
+                devices: GetCurrentPrerequisiteDevices());
         }
         catch (Exception exception)
         {
             backendPrerequisites = new(CurrentPrerequisiteBackend, GetBackendLabel(activeBackend), false,
                 [new("diagnostics", "Backend diagnostics", false, exception.Message, false)], exception.ToString());
         }
-        finally
-        {
-            isCheckingPrerequisites = false;
-        }
-    }
-
-    private IReadOnlyList<PythonExecutableOption> PythonExecutableOptions =>
-    [
-        new("python3", "Automatic environment"),
-        new("/home/llm/.venvs/esi-ai-vllm-xpu/bin/python", "Intel XPU (vLLM)")
-    ];
-
-    private async Task HandlePythonExecutableChangedAsync()
-    {
-        await SaveSettingsAsync();
-        await RefreshBackendPrerequisitesAsync();
     }
 
     private static IReadOnlyList<string> GetLlamaPrerequisiteDevices(string? backendOrCheckId) => backendOrCheckId?.ToUpperInvariant() switch
@@ -1839,18 +2022,26 @@ else if (activeBackend == BackendTab.OpenVino)
         _ => ["cpu:0"]
     };
 
-    private async Task PrepareBackendPrerequisitesAsync(string? checkId = null)
+    private IReadOnlyList<string> GetCurrentPrerequisiteDevices() => activeBackend switch
+    {
+        BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl =>
+            GetLlamaPrerequisiteDevices(llamaState.Backend),
+        BackendTab.StrataIntel when pythonForm.SelectedDevices.Count == 0 =>
+            [string.Equals(pythonForm.Strata.Get<string>("backend"), "nvidia", StringComparison.OrdinalIgnoreCase) ? "cuda:0" : "sycl:0"],
+        _ => pythonForm.SelectedDevices
+    };
+
+    private async Task PrepareBackendPrerequisitesAsync(string? checkId = null, IReadOnlyList<string>? requestedDevices = null)
     {
         isPreparingPrerequisites = true;
-        prerequisiteOutput = $"Preparing {backendPrerequisites?.BackendName ?? GetBackendLabel(activeBackend)}...";
+        prerequisiteOutput = $"Checking Docker for {backendPrerequisites?.BackendName ?? GetBackendLabel(activeBackend)}...";
         try
         {
-            var devices = IsLlamaBackendTab(activeBackend)
+            var devices = requestedDevices ?? (IsLlamaBackendTab(activeBackend)
                 ? GetLlamaPrerequisiteDevices(checkId ?? llamaState.Backend)
-                : pythonForm.SelectedDevices;
+                : GetCurrentPrerequisiteDevices());
             var result = await DataService.PrepareBackendAsync(
                 CurrentPrerequisiteBackend,
-                pythonForm.PythonExecutable,
                 devices: devices);
             prerequisiteOutput = $"Result: {(result.Succeeded ? "SUCCESS" : "FAILED")}{Environment.NewLine}{result.Message}{Environment.NewLine}{result.Output}";
             await RefreshBackendPrerequisitesAsync();
@@ -1944,8 +2135,12 @@ else if (activeBackend == BackendTab.OpenVino)
     {
         if (selectedProfileId.HasValue)
             selectedProfileIds[activeBackend] = selectedProfileId.Value;
+        if (IsPythonBackendTab(activeBackend))
+            pythonModelPaths[activeBackend] = pythonForm.ModelPath;
 
         activeBackend = backend;
+        if (IsPythonBackendTab(backend))
+            pythonForm.ModelPath = pythonModelPaths.GetValueOrDefault(backend, string.Empty);
         if (IsLlamaBackendTab(backend))
         {
             llamaState.Backend = GetLlamaBackendName(backend);
@@ -2104,17 +2299,18 @@ else if (activeBackend == BackendTab.OpenVino)
         new(BackendTab.LlamaSycl, ConfigurationBackend.Llama, "llama.sycl", "llama.sycl", "Llama SYCL 16", "Intel SYCL inference", "llama"),
         new(BackendTab.OpenVino, ConfigurationBackend.OpenVino, "openvino", "openvino", "OpenVINO", "Intel GPU and NPU inference", "other"),
         new(BackendTab.VllmCuda12, ConfigurationBackend.Vllm, "vllm.cuda12", "vllm.cuda12", "vLLM CUDA 12", "NVIDIA CUDA inference server", "vllm"),
-        new(BackendTab.VllmXpu, ConfigurationBackend.Vllm, "vllm.xpu", "vllm.xpu", "vLLM Intel XPU", "Intel XPU inference server", "vllm")
+        new(BackendTab.VllmXpu, ConfigurationBackend.Vllm, "vllm.xpu", "vllm.xpu", "vLLM Intel XPU", "Intel XPU inference server", "vllm"),
+        new(BackendTab.StrataIntel, ConfigurationBackend.Strata, "strata.intel", "strata.intel", "Strata", "Qwen4 Strata SYCL / CUDA engine", "strata")
     ];
 
     private static readonly IReadOnlyList<BackendTabGroup> BackendTabGroups =
     [
         new("backend-visibility-llama", "Llama", BackendTabOptions.Where(option => option.GroupId == "llama").ToArray()),
         new("backend-visibility-vllm", "vLLM", BackendTabOptions.Where(option => option.GroupId == "vllm").ToArray()),
+        new("backend-visibility-strata", "Strata", BackendTabOptions.Where(option => option.GroupId == "strata").ToArray()),
         new("backend-visibility-other", "OpenVINO", BackendTabOptions.Where(option => option.GroupId == "other").ToArray())
     ];
 
-    private sealed record PythonExecutableOption(string Value, string Label);
 
     private sealed record PythonDeviceRoute(string Value, string Label, string Vendor, string Driver, IReadOnlyList<BackendTab> Backends);
 
@@ -2143,7 +2339,8 @@ else if (activeBackend == BackendTab.OpenVino)
         new("LLama / SYCL 16", "Not supported", "Supported", "Not supported", "Yes", "No", "Intel oneAPI SYCL and Level Zero runtime"),
         new("OpenVINO", "Not supported", "GPU/NPU", "Not supported", "Yes (MULTI)", "No", "Intel OpenVINO plugin and device driver"),
         new("vLLM / CUDA 12", "CUDA", "Not supported", "Not supported", "Yes (TP)", "No", "CUDA runtime per worker"),
-        new("vLLM / Intel XPU", "Not supported", "XPU", "Not supported", "Yes (TP)", "No", "Intel XPU stack per worker")
+        new("vLLM / Intel XPU", "Not supported", "XPU", "Not supported", "Yes (TP)", "No", "Intel XPU stack per worker"),
+        new("Strata", "Supported", "Supported", "Not supported", "No", "No", "Signed Strata CUDA/SYCL engine and vendor driver")
     ];
 
     private IReadOnlyList<PythonDeviceRoute> pythonDeviceRoutes = [];
@@ -2152,7 +2349,7 @@ else if (activeBackend == BackendTab.OpenVino)
     {
         BackendTab.OpenVino => $"{openVinoDiagnostics?.Devices.Count ?? 0} detected",
         BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => $"{GetLlamaRoutingDevices().Count} detected",
-        BackendTab.VllmCuda12 or BackendTab.VllmXpu => $"{pythonDeviceRoutes.Count(route => route.Backends.Contains(activeBackend))} available",
+        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel => $"{GetCurrentPythonDeviceRoutes().Count()} available",
         _ => "0 available"
     };
 
@@ -2224,7 +2421,11 @@ else if (activeBackend == BackendTab.OpenVino)
     private LlamaAdvancedState llamaAdvancedState => llamaState.Advanced;
     private IReadOnlyList<Model> databaseModels = [];
     private IReadOnlyList<ModelConfiguration> profiles = [];
-    private Guid? selectedProfileId;
+    private Guid? selectedProfileId
+    {
+        get => selectedProfileIds.TryGetValue(activeBackend, out var profileId) ? profileId : null;
+        set => pageState.SelectProfile(activeBackend, value);
+    }
     private Guid? assignSourceProfileId;
     private string profileTargetModelPath = string.Empty;
     private bool isAssigningProfile;
@@ -2333,13 +2534,49 @@ else if (activeBackend == BackendTab.OpenVino)
                 activeBackend = GetFirstEnabledBackend();
                 await PersistSelectedBackendAsync(activeBackend);
             }
+            var savedBackendSettings = savedSettings.FirstOrDefault(item =>
+                item.Backend == CurrentProfileBackend &&
+                string.Equals(item.BackendVariantId, CurrentBackendVariantId, StringComparison.OrdinalIgnoreCase));
+            if (IsPythonBackendTab(activeBackend) && savedBackendSettings is not null)
+            {
+                if (activeBackend == BackendTab.StrataIntel)
+                {
+                    pythonForm.Load(BackendConfigurationJson.Deserialize<StrataLoadRequest>(
+                        savedBackendSettings.ConfigurationJson,
+                        CurrentBackendVariantId,
+                        ConfigurationJsonOptions));
+                }
+                else
+                {
+                    pythonForm.Load(BackendConfigurationJson.Deserialize<VllmLoadRequest>(
+                        savedBackendSettings.ConfigurationJson,
+                        CurrentBackendVariantId,
+                        ConfigurationJsonOptions),
+                        CurrentBackendVariantId);
+                }
+            }
+
+            pageState.SelectProfile(activeBackend, savedBackendSettings?.ConfigurationId);
             backendModels = await DataService.BackendModel_ReadAsync(GetConfigurationBackend(activeBackend));
-            var preferredProfile = GetPreferredProfile(CurrentModelPath, CurrentProfileBackend);
+            var preferredProfile = selectedProfileId is Guid persistedProfileId
+                ? profiles.FirstOrDefault(profile =>
+                    profile.Id == persistedProfileId &&
+                    profile.Backend == CurrentProfileBackend &&
+                    IsProfileForBackendVariant(profile, activeBackend) &&
+                    string.Equals(profile.ModelPath.Trim(), CurrentModelPath.Trim(), StringComparison.OrdinalIgnoreCase))
+                : null;
+            preferredProfile ??= GetPreferredProfile(CurrentModelPath, CurrentProfileBackend);
             if (preferredProfile is not null)
+            {
                 TryApplyProfile(preferredProfile);
+                pageState.SelectProfile(activeBackend, preferredProfile.Id);
+            }
             else
-                selectedProfileId = null;
-            refreshRoutingDevicesAfterInitialization = IsLlamaBackendTab(activeBackend) || IsVllmBackendTab(activeBackend);
+                pageState.SelectProfile(activeBackend, null);
+            refreshRoutingDevicesAfterInitialization =
+                IsLlamaBackendTab(activeBackend) ||
+                IsVllmBackendTab(activeBackend) ||
+                activeBackend == BackendTab.StrataIntel;
 
             var savedRoutingSettings = savedSettings.FirstOrDefault(item =>
                 item.Backend == CurrentProfileBackend &&
@@ -2367,6 +2604,8 @@ else if (activeBackend == BackendTab.OpenVino)
         {
             statusMessage = $"Initialization failed: {exception.Message}";
         }
+        if (IsPythonBackendTab(activeBackend))
+            pythonModelPaths[activeBackend] = pythonForm.ModelPath;
         isInitializing = false;
         await InvokeAsync(StateHasChanged);
         if (refreshRoutingDevicesAfterInitialization)
@@ -2519,7 +2758,6 @@ else if (activeBackend == BackendTab.OpenVino)
                 BackendVariantId = CurrentBackendVariantId,
                 Devices = GetCurrentRoutingDevices()
             });
-            await PersistCurrentProfileSettingsAsync();
             await PersistSelectedProfileAsync(openVinoState.ModelPath, selectedProfileId);
             return;
         }
@@ -2535,7 +2773,6 @@ else if (activeBackend == BackendTab.OpenVino)
             {
                 Devices = GetCurrentRoutingDevices()
             });
-            await PersistCurrentProfileSettingsAsync();
             await PersistSelectedProfileAsync(CurrentModelPath, selectedProfileId);
             return;
         }
@@ -2557,7 +2794,6 @@ else if (activeBackend == BackendTab.OpenVino)
         {
             Devices = GetCurrentRoutingDevices()
         });
-        await PersistCurrentProfileSettingsAsync();
     }
 
     private Task SavePythonProfileSettingsAsync(ModelConfiguration profile) =>
@@ -2832,7 +3068,7 @@ else if (activeBackend == BackendTab.OpenVino)
     {
         BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => CreateBackendTabData(llamaState),
         BackendTab.OpenVino => CreateBackendTabData(openVinoState),
-        BackendTab.VllmCuda12 or BackendTab.VllmXpu => CreateBackendTabData(pythonForm),
+        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel => CreateBackendTabData(pythonForm),
         _ => CreateBackendTabData(llamaState)
     };
 
@@ -2902,8 +3138,7 @@ else if (activeBackend == BackendTab.OpenVino)
             var priorities = pythonForm.Devices
                 .Select((route, index) => new KeyValuePair<string, double>(route, index + 1))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-            return pythonDeviceRoutes
-                .Where(route => route.Backends.Contains(activeBackend))
+            return GetCurrentPythonDeviceRoutes()
                 .Select(route => new Device(
                     route.Value,
                     route.Label,
@@ -2956,8 +3191,7 @@ else if (activeBackend == BackendTab.OpenVino)
 
         if (IsPythonBackendTab(activeBackend))
         {
-            var availableRoutes = pythonDeviceRoutes
-                .Where(route => route.Backends.Contains(activeBackend))
+            var availableRoutes = GetCurrentPythonDeviceRoutes()
                 .Select(route => route.Value)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var selectedRoutes = settings.Devices
@@ -2990,7 +3224,7 @@ else if (activeBackend == BackendTab.OpenVino)
 
     private static bool IsLlamaBackendTab(BackendTab backend) => backend is BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl;
     private static bool IsVllmBackendTab(BackendTab backend) => backend is BackendTab.VllmCuda12 or BackendTab.VllmXpu;
-    private static bool IsPythonBackendTab(BackendTab backend) => IsVllmBackendTab(backend);
+    private static bool IsPythonBackendTab(BackendTab backend) => IsVllmBackendTab(backend) || backend == BackendTab.StrataIntel;
 
     private static string GetLlamaBackendName(BackendTab backend) => backend switch
     {
@@ -3028,15 +3262,15 @@ else if (activeBackend == BackendTab.OpenVino)
         pythonForm.Devices.Clear();
         pythonForm.Devices.AddRange(selectedDevices);
         pythonForm.Device = selectedDevices[0];
-        pythonForm.PythonExecutable = isXpu
-            ? "/home/llm/.venvs/esi-ai-vllm-xpu/bin/python"
-            : "python3";
         pythonForm.EnableXpuGraph = isXpu;
-        pythonForm.EnableBf16MtpDraft = isXpu;
+        pythonForm.EnableBf16MtpDraft = false;
     }
 
     private IEnumerable<ModelConfiguration> BackendProfiles =>
-        profiles.Where(profile => profile.Backend == CurrentProfileBackend && IsProfileForBackendVariant(profile, activeBackend));
+        profiles
+            .Where(profile => profile.Backend == CurrentProfileBackend && IsProfileForBackendVariant(profile, activeBackend))
+            .GroupBy(profile => profile.Id.ToString("D"), StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First());
 
     private ModelConfiguration? GetPreferredProfile(string modelPath, ConfigurationBackend backend)
     {
@@ -3065,7 +3299,9 @@ else if (activeBackend == BackendTab.OpenVino)
             : null;
         SetModelPath(activeBackend, modelPath);
 
-        if (selectedProfile is not null && !string.IsNullOrWhiteSpace(modelPath))
+        if (selectedProfile is not null &&
+            !string.IsNullOrWhiteSpace(modelPath) &&
+            string.Equals(selectedProfile.ModelPath.Trim(), modelPath.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             await SaveSettingsAsync();
             await InvokeAsync(StateHasChanged);
@@ -3109,6 +3345,7 @@ else if (activeBackend == BackendTab.OpenVino)
                 openVinoState.ModelPath = modelPath;
                 break;
             default:
+                pythonModelPaths[backend] = modelPath;
                 pythonForm.ModelPath = modelPath;
                 break;
         }
@@ -3160,11 +3397,19 @@ else if (activeBackend == BackendTab.OpenVino)
                     break;
                 case ConfigurationBackend.Vllm:
                     pythonForm.Load(
-                        BackendConfigurationJson.Deserialize<PythonInferenceLoadRequest>(
+                        BackendConfigurationJson.Deserialize<VllmLoadRequest>(
                             profile.ConfigurationJson,
                             profile.BackendVariantId,
                             ConfigurationJsonOptions),
                         profile.BackendVariantId);
+                    break;
+                case ConfigurationBackend.Strata:
+                    var strata = BackendConfigurationJson.Deserialize<StrataLoadRequest>(
+                        profile.ConfigurationJson,
+                        profile.BackendVariantId,
+                        ConfigurationJsonOptions);
+                    pythonForm.Load(strata);
+                    SetStrataDeviceRoute();
                     break;
                 default:
                     ApplySettings(BackendConfigurationJson.Deserialize<LoadModelRequest>(
@@ -3249,8 +3494,13 @@ else if (activeBackend == BackendTab.OpenVino)
                 ConfigurationJsonOptions),
             ConfigurationBackend.Vllm => BackendConfigurationJson.Serialize(
                 variantId,
-                BackendConfigurationJson.Deserialize<PythonInferenceLoadRequest>(profile.ConfigurationJson, variantId, ConfigurationJsonOptions)
+                BackendConfigurationJson.Deserialize<VllmLoadRequest>(profile.ConfigurationJson, variantId, ConfigurationJsonOptions)
                     with { ModelPath = modelPath, Backend = ConfigurationBackend.Vllm },
+                ConfigurationJsonOptions),
+            ConfigurationBackend.Strata => BackendConfigurationJson.Serialize(
+                variantId,
+                BackendConfigurationJson.Deserialize<StrataLoadRequest>(profile.ConfigurationJson, variantId, ConfigurationJsonOptions)
+                    with { ModelPath = modelPath },
                 ConfigurationJsonOptions),
             _ => throw new JsonException($"The backend '{profile.Backend}' does not have a supported model configuration.")
         };
@@ -3365,6 +3615,11 @@ else if (activeBackend == BackendTab.OpenVino)
             GetSelectedDeviceNames()), ConfigurationJsonOptions)
         : activeBackend == BackendTab.OpenVino
             ? openVinoState.ToSettings().ConfigurationJson
+            : activeBackend == BackendTab.StrataIntel
+                ? BackendConfigurationJson.Serialize(
+                    CurrentBackendVariantId,
+                    pythonForm.ToStrataRequest(CurrentModelPath),
+                    ConfigurationJsonOptions)
             : BackendConfigurationJson.Serialize(
                 CurrentBackendVariantId,
                 pythonForm.ToRequest(CurrentProfileBackend, CurrentBackendVariantId),
@@ -3519,6 +3774,15 @@ else if (activeBackend == BackendTab.OpenVino)
 
     private async Task SetPythonDeviceSelectedAsync(string device, bool selected)
     {
+        if (activeBackend == BackendTab.StrataIntel && selected)
+        {
+            pythonForm.Strata.Set(
+                "backend",
+                device.StartsWith("cuda:", StringComparison.OrdinalIgnoreCase) ? "nvidia" : "intel");
+            var otherPrefix = device.StartsWith("cuda:", StringComparison.OrdinalIgnoreCase) ? "xpu:" : "cuda:";
+            pythonForm.Devices.RemoveAll(route => route.StartsWith(otherPrefix, StringComparison.OrdinalIgnoreCase));
+        }
+
         if (selected)
         {
             if (!pythonForm.Devices.Contains(device, StringComparer.OrdinalIgnoreCase))
@@ -3530,12 +3794,37 @@ else if (activeBackend == BackendTab.OpenVino)
         }
 
         pythonForm.Device = pythonForm.Devices.FirstOrDefault() ?? string.Empty;
+        if (activeBackend == BackendTab.StrataIntel)
+            SyncStrataGpuFromSelectedDevices();
         await SaveSettingsAsync();
         await RefreshBackendPrerequisitesAsync();
     }
 
     private int GetPythonDevicePriority(string device) =>
         Math.Max(1, pythonForm.Devices.FindIndex(value => string.Equals(value, device, StringComparison.OrdinalIgnoreCase)) + 1);
+
+    private async Task SetStrataParameterAsync(
+        BackendParameterDefinition parameter,
+        ChangeEventArgs eventArgs)
+    {
+        try
+        {
+            pythonForm.Strata.SetFromInput(parameter, eventArgs.Value);
+        }
+        catch (ArgumentException exception)
+        {
+            statusMessage = exception.Message;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (parameter.Key is "backend" or "gpu")
+            SetStrataDeviceRoute();
+        if (parameter.Key == "backend")
+            SyncStrataGpuFromSelectedDevices();
+        statusMessage = null;
+        await SaveSettingsAsync();
+    }
 
     private async Task SetPythonDevicePriorityAsync(string device, string? value)
     {
@@ -3549,7 +3838,44 @@ else if (activeBackend == BackendTab.OpenVino)
         pythonForm.Devices.RemoveAt(index);
         pythonForm.Devices.Insert(Math.Min(priority - 1, pythonForm.Devices.Count), device);
         pythonForm.Device = pythonForm.Devices.FirstOrDefault() ?? string.Empty;
+        if (activeBackend == BackendTab.StrataIntel)
+            SyncStrataGpuFromSelectedDevices();
         await SaveSettingsAsync();
+    }
+
+    private void SetStrataDeviceRoute()
+    {
+        var backend = pythonForm.Strata.Get<string>("backend");
+        var routePrefix = string.Equals(backend, "nvidia", StringComparison.OrdinalIgnoreCase) ? "cuda:" : "xpu:";
+        var gpuIndexes = pythonForm.Strata.Get<string>("gpu")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(value => int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index)
+                ? index
+                : -1)
+            .Where(index => index >= 0)
+            .Distinct()
+            .ToArray();
+        if (gpuIndexes.Length == 0)
+            gpuIndexes = [0];
+
+        pythonForm.Devices.Clear();
+        pythonForm.Devices.AddRange(gpuIndexes.Select(index => $"{routePrefix}{index}"));
+        pythonForm.Device = pythonForm.Devices[0];
+    }
+
+    private void SyncStrataGpuFromSelectedDevices()
+    {
+        var routePrefix = string.Equals(
+            pythonForm.Strata.Get<string>("backend"),
+            "nvidia",
+            StringComparison.OrdinalIgnoreCase)
+            ? "cuda:"
+            : "xpu:";
+        var gpuIndexes = pythonForm.Devices
+            .Where(route => route.StartsWith(routePrefix, StringComparison.OrdinalIgnoreCase))
+            .Select(route => route[routePrefix.Length..])
+            .ToArray();
+        pythonForm.Strata.Set("gpu", string.Join(",", gpuIndexes));
     }
 
     private void SyncVllmDevices(IReadOnlyList<BackendAcceleratorDevice> devices)
@@ -3561,11 +3887,28 @@ else if (activeBackend == BackendTab.OpenVino)
                 device.Label,
                 device.Vendor ?? string.Empty,
                 device.Driver ?? string.Empty,
-                [device.Route.StartsWith("xpu:", StringComparison.OrdinalIgnoreCase) ? BackendTab.VllmXpu : BackendTab.VllmCuda12]))
+                device.Route.StartsWith("xpu:", StringComparison.OrdinalIgnoreCase)
+                    ? [BackendTab.VllmXpu, BackendTab.StrataIntel]
+                    : [BackendTab.VllmCuda12, BackendTab.StrataIntel]))
             .ToArray();
 
         pythonForm.Devices.RemoveAll(device => !pythonDeviceRoutes.Any(route => string.Equals(route.Value, device, StringComparison.OrdinalIgnoreCase)));
         pythonForm.Device = pythonForm.Devices.FirstOrDefault() ?? string.Empty;
+    }
+
+    private IEnumerable<PythonDeviceRoute> GetCurrentPythonDeviceRoutes()
+    {
+        var routes = pythonDeviceRoutes.Where(route => route.Backends.Contains(activeBackend));
+        if (activeBackend != BackendTab.StrataIntel)
+            return routes;
+
+        var routePrefix = string.Equals(
+            pythonForm.Strata.Get<string>("backend"),
+            "nvidia",
+            StringComparison.OrdinalIgnoreCase)
+            ? "cuda:"
+            : "xpu:";
+        return routes.Where(route => route.Value.StartsWith(routePrefix, StringComparison.OrdinalIgnoreCase));
     }
 
     private void SyncEnabledDevices()

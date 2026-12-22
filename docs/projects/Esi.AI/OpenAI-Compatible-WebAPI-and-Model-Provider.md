@@ -26,7 +26,7 @@ sequenceDiagram
     participant P as EsiAiStudioProvider
     participant A as OpenAiCompatibleController
     participant R as ModelRuntime
-    participant M as OpenVINO, Llama, vLLM, SGLang oder dotLLM
+    participant M as OpenVINO GenAI, llama.cpp, vLLM oder Strata container
 
     C->>P: provideLanguageModelChatResponse
     P->>A: POST /v1/chat/completions
@@ -142,14 +142,15 @@ Bei `stream: false` wartet der Controller auf `GenerateAsync` und liefert ein ei
 
 ### Backend-Auswahl
 
-`GenerateAsync` leitet abhängig vom geladenen Backend weiter:
+`GenerateAsync` leitet abhängig von der geladenen Backendvariante an das
+gemeinsame `IBackendRuntime` weiter:
 
 | Backend | Runtime-Aufruf |
 | --- | --- |
-| `OpenVINO` | OpenVINO-Session mit synchronem nativen Generator |
-| `vLLM`, `SGLang` | Python-Chat-Session |
-| `dotLLM` | dotLLM-Chat-Session |
-| `Vulkan`, `CPU` | Llama-Chat-Session |
+| `OpenVINO` | OpenVINO GenAI Model Server container über OpenAI-kompatibles HTTP |
+| `vLLM`, `Strata` | Engine container über OpenAI-kompatibles HTTP und SSE |
+| `Vulkan`, `CUDA`, `SYCL` | llama.cpp container über OpenAI-kompatibles HTTP und SSE |
+| `SGLang`, `dotLLM` | Kein aktiver Runtime registriert; Legacy-Konfigurationen werden abgelehnt |
 
 Der angeforderte Modellname wird vor der Generierung gegen den serverseitigen Ladezustand geprüft. Sowohl der vollständige Modellpfad als auch der Dateiname können als Auswahl verwendet werden. Ein nicht geladenes Modell führt zu einer verständlichen Service-Fehlermeldung.
 

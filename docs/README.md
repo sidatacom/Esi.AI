@@ -16,7 +16,7 @@ Dieser Index fuehrt durch die aktive Produkt- und Entwicklungsdokumentation. Sit
 - [Structured Tool Calling](projects/Esi.AI/backends/backend-tool-calling.md): backend-spezifische Tool-Unterstuetzung.
 - [OpenVINO GenAI und GGUF](projects/Esi.AI/backends/openvino-genai-gguf.md): OpenVINO-Modelle und GGUF-Hinweise.
 - [Reference Models](projects/Esi.AI/models/reference-models.md): Referenzmodelle fuer Smoke- und Integrationstests.
-- [vLLM gRPC](projects/Esi.AI/backends/vllm-grpc.md): Python-Runtime und gRPC-Vertrag.
+- [vLLM Docker runtime](projects/Esi.AI/backends/vllm-docker.md): offizielle CUDA-/XPU-Images und OpenAI-API-Lifecycle.
 
 ## Projekte
 

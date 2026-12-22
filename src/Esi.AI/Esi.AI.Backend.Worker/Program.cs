@@ -1,9 +1,6 @@
 using System.Text.Json;
+using Esi.AI.Backend;
 using Esi.AI.Backend.Abstractions;
-using Esi.AI.Backend.Llama.Cuda12;
-using Esi.AI.Backend.Llama.Sycl;
-using Esi.AI.Backend.Llama.Vulkan;
-using Esi.AI.Backend.OpenVino;
 using Esi.AI.Backend.Vllm.Cuda12;
 using Esi.AI.Backend.Vllm.Xpu;
 using Esi.AI.Core.ModelLoading;
@@ -77,8 +74,6 @@ internal static class Program
                 true,
                 Prerequisites: await provisioner.DiagnoseAsync(
                     request.Backend,
-                    request.PythonExecutable,
-                    applicationDirectory,
                     timeout,
                     devices: request.Devices)),
             "discover-devices" => await DiscoverDevicesAsync(request, applicationDirectory, timeout),
@@ -95,7 +90,7 @@ internal static class Program
         try
         {
             Console.SetOut(Console.Error);
-            return new OpenVinoDiagnosticsService().Diagnose(OpenVinoRuntime.GetGpuDevices);
+            return new OpenVinoDiagnosticsService().Diagnose();
         }
         finally
         {
@@ -118,7 +113,7 @@ internal static class Program
                 .ToArray());
         }
 
-        if (variantId == "vllm.cuda12")
+        if (variantId is "vllm.cuda12" or "llama.cuda12")
         {
             return new BackendWorkerResponse(true, Devices: (await NvidiaDeviceDiscovery.DiscoverAsync(timeout).ConfigureAwait(false))
                 .Select(device => new BackendAcceleratorDevice(
@@ -129,39 +124,41 @@ internal static class Program
                 .ToArray());
         }
 
-        if (variantId == "vllm.xpu")
-        {
-            var devices = await new PythonBackendProvisioner().DiscoverDevicesAsync(
-                request.PythonExecutable,
-                applicationDirectory,
-                timeout,
-                devices: ["xpu:0"]).ConfigureAwait(false);
-            return new BackendWorkerResponse(true, Devices: devices
-                .Where(device => device.Route.StartsWith("xpu:", StringComparison.OrdinalIgnoreCase))
-                .ToArray());
-        }
+        if (variantId == "llama.sycl")
+            return new BackendWorkerResponse(true, Devices: MapLlamaSyclDevices(DiagnoseOpenVino().Devices));
 
-        IBackendRuntime? runtime = variantId switch
+        if (variantId == "llama.vulkan")
         {
-            "llama.vulkan" => new LlamaVulkanRuntime(applicationDirectory),
-            "llama.cuda12" => new LlamaCuda12Runtime(applicationDirectory),
-            "llama.sycl" => new LlamaSyclRuntime(applicationDirectory),
-            _ => null
-        };
-        if (runtime is null)
-            throw new ArgumentException($"No device discovery is registered for backend variant '{variantId}'.", nameof(request));
-
-        using (runtime)
-        {
-            var devices = runtime.DiscoverDevices()
+            var vulkanDevices = await VulkanDeviceDiscovery.DiscoverAsync(timeout).ConfigureAwait(false);
+            return new BackendWorkerResponse(true, Devices: vulkanDevices
                 .Select(device => new BackendAcceleratorDevice(
                     device.DeviceId,
                     device.DeviceCaption ?? device.DeviceId,
                     device.Vendor ?? string.Empty,
                     device.Driver ?? string.Empty))
-                .ToArray();
-            return new BackendWorkerResponse(true, Devices: devices, LoadLog: runtime.GetStatus().LoadLog);
+                .ToArray());
         }
+
+        if (variantId == "strata.intel")
+        {
+            var nvidiaDevices = await NvidiaDeviceDiscovery.DiscoverAsync(timeout).ConfigureAwait(false);
+            var devices = nvidiaDevices
+                .Select(device => new BackendAcceleratorDevice(
+                    device.DeviceId,
+                    device.DeviceCaption ?? device.DeviceId,
+                    device.Vendor ?? string.Empty,
+                    device.Driver ?? string.Empty))
+                .Concat(MapVllmXpuDevices(DiagnoseOpenVino().Devices))
+                .ToArray();
+            return new BackendWorkerResponse(true, Devices: devices);
+        }
+
+        if (variantId == "vllm.xpu")
+        {
+            return new BackendWorkerResponse(true, Devices: MapVllmXpuDevices(DiagnoseOpenVino().Devices));
+        }
+
+        throw new ArgumentException($"No device discovery is registered for backend variant '{variantId}'.", nameof(request));
     }
 
     private static OpenVinoDiagnosticsDto MapOpenVino(OpenVinoDiagnostics result) => new()
@@ -187,4 +184,36 @@ internal static class Program
         }).ToArray(),
         Error = result.Error
     };
+
+    internal static IReadOnlyList<BackendAcceleratorDevice> MapVllmXpuDevices(
+        IReadOnlyList<OpenVinoDeviceStatus> devices) =>
+        MapIntelGpuDevices(devices, "xpu");
+
+    internal static IReadOnlyList<BackendAcceleratorDevice> MapLlamaSyclDevices(
+        IReadOnlyList<OpenVinoDeviceStatus> devices) =>
+        MapIntelGpuDevices(devices, "sycl");
+
+    private static IReadOnlyList<BackendAcceleratorDevice> MapIntelGpuDevices(
+        IReadOnlyList<OpenVinoDeviceStatus> devices,
+        string routePrefix) =>
+        devices
+            .Where(device => device.IsCompatible &&
+                device.Id.StartsWith("GPU", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(device.Vendor, "Intel", StringComparison.OrdinalIgnoreCase))
+            .Select((device, index) => new BackendAcceleratorDevice(
+                ResolveIntelRoute(device.Id, index, routePrefix),
+                device.Name,
+                device.Vendor,
+                device.Driver))
+            .ToArray();
+
+    private static string ResolveIntelRoute(string deviceId, int fallbackIndex, string routePrefix)
+    {
+        var separator = deviceId.LastIndexOf('.');
+        return separator >= 0 &&
+            int.TryParse(deviceId[(separator + 1)..], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var index)
+                ? $"{routePrefix}:{index}"
+                : $"{routePrefix}:{fallbackIndex}";
+    }
 }

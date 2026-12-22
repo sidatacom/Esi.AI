@@ -7,11 +7,14 @@ namespace Esi.AI.Studio.Services;
 public static class FlowRoutingService
 {
     /// <summary>Returns the named flow that handles a chat request.</summary>
-    public static string SelectWorkflowName(bool hasTools, bool hasImages) => hasTools
-        ? "Tool calling router"
-        : hasImages
-            ? "Vision request router"
-            : "Chat request router";
+    public static string SelectWorkflowName(bool hasTools, bool hasImages, string? requestedWorkflow = null) =>
+        !string.IsNullOrWhiteSpace(requestedWorkflow)
+            ? requestedWorkflow.Trim()
+            : hasTools
+                ? "Tool calling router"
+                : hasImages
+                    ? "Vision request router"
+                    : "Chat request router";
 
     /// <summary>Returns the last backend node target in a flow definition.</summary>
     public static string ReadRouteTarget(FlowDefinition definition)

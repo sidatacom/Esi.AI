@@ -327,6 +327,9 @@ h2 {
 .gpu-name { display: flex; flex-direction: column; min-width: 0; cursor: pointer; overflow-wrap: anywhere; }
 .gpu-name strong { color: #102a43; font-size: .9rem; }
 .gpu-name span { min-width: 0; overflow-wrap: anywhere; color: #627d98; font-size: .75rem; white-space: normal; }
+.gpu-name > span { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; margin-top: .15rem; }
+.gpu-name > span > span:not(:first-child)::before { content: "·"; margin-right: .5rem; color: #9fb3c8; }
+.device-route { padding: .08rem .38rem; border: 1px solid #b8dfe2; border-radius: 999px; background: #f1fbfa; color: #056873; font-size: .68rem; font-weight: 750; }
 .form-check-input { flex: 0 0 auto; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: #087f8c; }
 .weight-field { display: flex; align-items: center; gap: .6rem; flex: 0 1 9rem; min-width: 0; }
 .weight-field label { margin: 0; white-space: nowrap; }

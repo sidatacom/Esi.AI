@@ -328,9 +328,12 @@ public sealed class ModelLibraryService : ILocalModelCatalog, IModelDirectoryCat
 
         var normalizedLibrary = library.ToLowerInvariant();
         var repository = await ResolveRepositoryAsync(modelId, cancellationToken);
-        var selectedFiles = normalizedLibrary == "gguf"
-            ? SelectGgufFiles(repository.Files, fileName)
-            : SelectRepositoryFiles(repository.Files);
+        var selectedFiles = normalizedLibrary switch
+        {
+            "gguf" => SelectGgufFiles(repository.Files, fileName),
+            "strata" => SelectStrataFiles(repository.Files, fileName),
+            _ => SelectRepositoryFiles(repository.Files)
+        };
         if (selectedFiles.Count == 0)
             throw new InvalidOperationException("The Hugging Face repository does not contain downloadable files.");
         var directory = GetDirectories().FirstOrDefault() ?? throw new InvalidOperationException("No model directory is configured.");
@@ -361,6 +364,24 @@ public sealed class ModelLibraryService : ILocalModelCatalog, IModelDirectoryCat
             return [new ModelDownloadOption("OpenVINO repository", 0)];
 
         var repository = await ResolveRepositoryAsync(modelId, cancellationToken);
+        if (library.Equals("strata", StringComparison.OrdinalIgnoreCase))
+        {
+            var strataFiles = repository.Files
+                .Where(file => file.Name.EndsWith(".strata", StringComparison.OrdinalIgnoreCase))
+                .Where(file => IsStrataMainPackFile(file.Name))
+                .OrderBy(file => file.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (strataFiles.Length == 0)
+                throw new InvalidOperationException("The Hugging Face repository does not contain a native Strata file.");
+            return strataFiles.Select(file =>
+            {
+                var selected = SelectStrataFiles(repository.Files, file.Name);
+                var size = selected.All(item => item.SizeInBytes is not null)
+                    ? (long?)selected.Sum(item => item.SizeInBytes!.Value)
+                    : null;
+                return new ModelDownloadOption(file.Name, selected.Count, size);
+            }).ToArray();
+        }
         if (!library.Equals("gguf", StringComparison.OrdinalIgnoreCase))
         {
             var repositoryFiles = SelectRepositoryFiles(repository.Files);
@@ -650,6 +671,48 @@ public sealed class ModelLibraryService : ILocalModelCatalog, IModelDirectoryCat
         return repositoryFiles.Length > 0
             ? repositoryFiles
             : throw new InvalidOperationException("The Hugging Face repository does not contain downloadable files.");
+    }
+
+    private static IReadOnlyList<RepositoryFile> SelectStrataFiles(IReadOnlyList<RepositoryFile> files, string? requestedFile)
+    {
+        if (string.IsNullOrWhiteSpace(requestedFile))
+        {
+            requestedFile = files.Any(file =>
+                file.Name.Equals("Qwen4-35B-A3B-Balanced-v3-abliterated.strata", StringComparison.OrdinalIgnoreCase))
+                ? "Qwen4-35B-A3B-Balanced-v3-abliterated.strata"
+                : "Qwen4-35B-A3B-Uncensored-v6-IQ3_S-GSQ-Repair.strata";
+        }
+
+        var selectedName = Path.GetFileName(requestedFile);
+        var selected = files.FirstOrDefault(file =>
+            file.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase));
+        if (selected is null)
+            throw new InvalidOperationException("The selected native Strata file is not present in the Hugging Face repository.");
+
+        var ple = files.FirstOrDefault(file =>
+            file.Name.Equals("Qwen4-35B-A3B-PLE-Q4.gguf", StringComparison.OrdinalIgnoreCase))
+            ?? files.FirstOrDefault(file =>
+                file.Name.EndsWith("-PLE-Q4.gguf", StringComparison.OrdinalIgnoreCase));
+        if (ple is null)
+            throw new InvalidOperationException("The shared PLE table required by the native Strata model is missing.");
+
+        var tokenizer = files
+            .Where(file => file.Name.StartsWith("tokenizer/", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(file => file.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (tokenizer.Length == 0)
+            throw new InvalidOperationException("The tokenizer files required by the native Strata model are missing.");
+
+        return [selected, ple, .. tokenizer];
+    }
+
+    private static bool IsStrataMainPackFile(string fileName)
+    {
+        var name = Path.GetFileName(fileName);
+        return name.EndsWith(".strata", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("MTP", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("Vision", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("Loop", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string GetGgufSetKey(string fileName)
@@ -945,25 +1008,9 @@ public sealed class ModelLibraryService : ILocalModelCatalog, IModelDirectoryCat
             .Select(ExpandDirectory)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var discoveredDirectories = new[]
-        {
-            Path.Combine(userProfile, ".lmstudio", "models"),
-            Path.Combine(userProfile, ".dotllm", "models"),
-            Path.Combine(userProfile, ".cache", "huggingface", "hub"),
-            Path.Combine(userProfile, ".docker", "models"),
-            Path.Combine(userProfile, ".ollama", "models")
-        };
-        foreach (var directory in discoveredDirectories)
-        {
-            if (Directory.Exists(directory))
-                directories.Add(directory);
-        }
-
         if (directories.Count == 0)
-            directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "esi-ai", "models"));
-        return directories.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            directories.Add("/home/llm/models");
+        return directories.Take(1).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private static string ExpandDirectory(string directory)

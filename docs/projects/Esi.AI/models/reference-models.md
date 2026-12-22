@@ -28,7 +28,7 @@ The existing backend-specific entries below are legacy/native reference-test def
 | SGLang | [Qwen/Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) | Transformers / Safetensors | `ESI_SGLANG_REFERENCE_MODEL` |
 | dotLLM | [SmolLM2-135M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF), `SmolLM2-135M-Instruct-Q4_K_M.gguf` | GGUF | `ESI_DOTLLM_MODEL_PATH` |
 
-## Download
+## Model files and container caches
 
 ```bash
 mkdir -p "$HOME/.cache/esi-ai/reference-models"
@@ -41,27 +41,26 @@ huggingface-cli download OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov \
   --local-dir "$HOME/.cache/esi-ai/reference-models/qwen2.5-openvino"
 ```
 
-The Python backends download `Qwen/Qwen2.5-0.5B-Instruct` from Hugging Face when their inference server starts. Install the selected engine in the Python environment used by Studio:
+The vLLM variants use the pinned official Docker images `vllm/vllm-openai:v0.28.0`
+and `vllm/vllm-openai-xpu:v0.28.0`. A local model directory is mounted
+read-only into the container. A Hugging Face model ID is downloaded by vLLM
+into its persistent container cache, which Studio mounts from the host.
+
+## Container reference tests
+
+The real-model WebAPI and browser smoke test is opt-in. Start Studio through the
+repository's supported debug workflow, make sure Docker and the selected host
+accelerator are ready, then run:
 
 ```bash
-python3 -m pip install vllm
-python3 -m pip install sglang[all]
+ESI_BACKEND_CHAT_E2E=1 \
+ESI_VLLM_REFERENCE_MODEL="Qwen/Qwen2.5-0.5B-Instruct" \
+dotnet test tests/Esi.AI.Backend.E2E.Tests/Esi.AI.Backend.E2E.Tests.csproj \
+  --filter 'TestCategory=EndToEnd'
 ```
 
-## Native reference tests
-
-Configure the local paths and run all five backend reference tests:
-
-```bash
-export ESI_LLAMA_MODEL_PATH="$HOME/.cache/esi-ai/reference-models/smollm2/SmolLM2-135M-Instruct-Q4_K_M.gguf"
-export ESI_DOTLLM_MODEL_PATH="$ESI_LLAMA_MODEL_PATH"
-export ESI_OPENVINO_MODEL_PATH="$HOME/.cache/esi-ai/reference-models/qwen2.5-openvino"
-export ESI_OPENVINO_DEVICE="GPU.0"
-export ESI_VLLM_REFERENCE_MODEL="Qwen/Qwen2.5-0.5B-Instruct"
-export ESI_SGLANG_REFERENCE_MODEL="Qwen/Qwen2.5-0.5B-Instruct"
-
-dotnet test tests/Esi.AI.Core.Tests/Esi.AI.Core.Tests.csproj \
-  --filter 'TestCategory=BackendReference'
-```
-
-The LLama, OpenVINO, and dotLLM tests require the local model files and compatible native devices. The vLLM and SGLang tests require a working Python installation with the corresponding engine. When these variables are unset, the tests are reported as inconclusive instead of failing the normal test suite.
+Set `ESI_STUDIO_BASE_URL` when Studio is not listening at its default loopback
+address. LLama and OpenVINO require their local artifacts; vLLM accepts a local
+model path or downloads a Hugging Face model into its persistent host cache.
+The normal unit tests use fake Docker and HTTP services and do not pull images
+or weights. SGLang and dotLLM remain deferred.

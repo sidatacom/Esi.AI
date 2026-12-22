@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using Esi.AI.Backend.Abstractions;
 using Esi.AI.Studio.Contracts;
 using Esi.AI.Studio.Data;
 using Esi.AI.Core.Chat;
@@ -24,12 +25,9 @@ public sealed class DataService(
     ModelRuntime modelRuntime,
     BackendPrerequisiteProvisioner? backendPrerequisites = null,
     IBackendRequirementState? requirementMonitor = null,
-    BackendRuntimeInstaller? backendRuntimeInstaller = null,
-    IBackendRuntimeStatusPublisher? backendRuntimePublisher = null,
     IInferenceService? inferenceService = null,
     ApplicationSettingsService? applicationSettingsService = null,
     ProviderTraceStore? providerTraceStore = null,
-    BackendRuntimeCatalogService? backendRuntimeCatalog = null,
     BackendSandboxBroker? backendSandbox = null,
     IOptimajetFlowRuntime? optimajetFlowRuntime = null,
     VulkanLogStore? vulkanLogStore = null,
@@ -47,7 +45,6 @@ public sealed class DataService(
     };
     private readonly IInferenceService effectiveInferenceService = inferenceService ?? new InferenceService(modelRuntime, new InferenceScheduler());
     private readonly ApplicationSettingsService effectiveApplicationSettings = applicationSettingsService ?? new(dbContextFactory);
-    private readonly BackendRuntimeCatalogService? effectiveBackendRuntimeCatalog = backendRuntimeCatalog;
     private readonly BackendSandboxBroker? effectiveBackendSandbox = backendSandbox;
     private readonly IOptimajetFlowRuntime? effectiveOptimajetFlowRuntime = optimajetFlowRuntime;
     private readonly VulkanLogStore effectiveVulkanLogStore = vulkanLogStore ?? new();
@@ -177,63 +174,81 @@ public sealed class DataService(
         await localModelMetadataSync.WaitAsync(cancellationToken);
         try
         {
-            var scannedModels = await localModelCatalog.ScanLocalModelsAsync(cancellationToken);
-            await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
-            var metadata = await db.ModelMetadata
-                .ToDictionaryAsync(item => item.ModelPath, StringComparer.OrdinalIgnoreCase, cancellationToken);
-            var downloadedModelIds = await GetCompletedDownloadModelIdsAsync(db, cancellationToken);
-            var result = new List<LocalModel>(scannedModels.Count);
-            var now = DateTime.UtcNow;
-
-            foreach (var model in scannedModels)
-            {
-                if (!metadata.TryGetValue(model.Path, out var entity))
-                {
-                    entity = new ModelMetadataEntity
-                    {
-                        Id = Guid.NewGuid(),
-                        ModelPath = model.Path,
-                        CompatibleBackendsJson = JsonSerializer.Serialize(ModelBackendCompatibility.ForFormat(model.Format)),
-                        CapabilitiesJson = JsonSerializer.Serialize(new ModelCapabilities()),
-                        UpdatedAtUtc = now
-                    };
-                    db.ModelMetadata.Add(entity);
-                    metadata[model.Path] = entity;
-                }
-
-                if (entity.IsDeleted)
-                    continue;
-
-                if (string.IsNullOrWhiteSpace(entity.HuggingFaceModelId) && downloadedModelIds.TryGetValue(model.Path, out var huggingFaceModelId))
-                {
-                    entity.HuggingFaceModelId = huggingFaceModelId;
-                    entity.UpdatedAtUtc = now;
-                }
-
-                if (!entity.IsManuallyConfigured && entity.HuggingFaceSynchronizedAtUtc is null && !string.IsNullOrWhiteSpace(entity.HuggingFaceModelId))
-                {
-                    var huggingFaceMetadata = await huggingFaceCatalog.GetHuggingFaceModelMetadataAsync(entity.HuggingFaceModelId, cancellationToken);
-                    entity.CompatibleBackendsJson = JsonSerializer.Serialize(ModelBackendCompatibility.FromHuggingFace(huggingFaceMetadata.LibraryName, huggingFaceMetadata.Tags));
-                    entity.CapabilitiesJson = JsonSerializer.Serialize(ModelBackendCompatibility.CapabilitiesFromHuggingFace(huggingFaceMetadata.PipelineTag, huggingFaceMetadata.Tags));
-                    entity.HuggingFaceRevision = huggingFaceMetadata.Revision;
-                    entity.HuggingFaceSynchronizedAtUtc = now;
-                    entity.UpdatedAtUtc = now;
-                }
-
-                var compatibleBackends = JsonSerializer.Deserialize<ConfigurationBackend[]>(entity.CompatibleBackendsJson) ?? [];
-                var capabilities = JsonSerializer.Deserialize<ModelCapabilities>(entity.CapabilitiesJson) ?? new ModelCapabilities();
-                result.Add(new LocalModel(model.Name, model.Path, model.SizeInBytes, model.LastWriteTimeUtc, model.Format, compatibleBackends, entity.HuggingFaceModelId, capabilities));
-            }
-
-            if (db.ChangeTracker.HasChanges())
-                await db.SaveChangesAsync(cancellationToken);
-
-            return result;
+            return await LocalModel_ReadCoreAsync(cancellationToken);
         }
         finally
         {
             localModelMetadataSync.Release();
         }
+    }
+
+    private async Task<IReadOnlyList<LocalModel>> LocalModel_ReadCoreAsync(CancellationToken cancellationToken)
+    {
+        var scannedModels = await localModelCatalog.ScanLocalModelsAsync(cancellationToken);
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var metadata = await db.ModelMetadata
+            .ToDictionaryAsync(item => item.ModelPath, StringComparer.OrdinalIgnoreCase, cancellationToken);
+        var downloadedModelIds = await GetCompletedDownloadModelIdsAsync(db, cancellationToken);
+        var result = new List<LocalModel>(scannedModels.Count);
+        var now = DateTime.UtcNow;
+
+        foreach (var model in scannedModels)
+        {
+            if (!metadata.TryGetValue(model.Path, out var entity))
+            {
+                entity = new ModelMetadataEntity
+                {
+                    Id = Guid.NewGuid(),
+                    ModelPath = model.Path,
+                    CompatibleBackendsJson = JsonSerializer.Serialize(ModelBackendCompatibility.ForFormat(model.Format)),
+                    CapabilitiesJson = JsonSerializer.Serialize(new ModelCapabilities()),
+                    UpdatedAtUtc = now
+                };
+                db.ModelMetadata.Add(entity);
+                metadata[model.Path] = entity;
+            }
+
+            if (entity.IsDeleted)
+                continue;
+
+            if (string.IsNullOrWhiteSpace(entity.HuggingFaceModelId) && downloadedModelIds.TryGetValue(model.Path, out var huggingFaceModelId))
+            {
+                entity.HuggingFaceModelId = huggingFaceModelId;
+                entity.UpdatedAtUtc = now;
+            }
+
+            if (!entity.IsManuallyConfigured && entity.HuggingFaceSynchronizedAtUtc is null && !string.IsNullOrWhiteSpace(entity.HuggingFaceModelId))
+            {
+                var huggingFaceMetadata = await huggingFaceCatalog.GetHuggingFaceModelMetadataAsync(entity.HuggingFaceModelId, cancellationToken);
+                entity.CompatibleBackendsJson = JsonSerializer.Serialize(ModelBackendCompatibility.FromHuggingFace(huggingFaceMetadata.LibraryName, huggingFaceMetadata.Tags));
+                entity.CapabilitiesJson = JsonSerializer.Serialize(ModelBackendCompatibility.CapabilitiesFromHuggingFace(huggingFaceMetadata.PipelineTag, huggingFaceMetadata.Tags));
+                entity.HuggingFaceRevision = huggingFaceMetadata.Revision;
+                entity.HuggingFaceSynchronizedAtUtc = now;
+                entity.UpdatedAtUtc = now;
+            }
+
+            ConfigurationBackend[] compatibleBackends;
+            if (model.Format == ReferenceModelFormat.Strata)
+            {
+                compatibleBackends = [ConfigurationBackend.Strata];
+                entity.CompatibleBackendsJson = JsonSerializer.Serialize(compatibleBackends);
+                entity.UpdatedAtUtc = now;
+            }
+            else
+            {
+                compatibleBackends = JsonSerializer.Deserialize<ConfigurationBackend[]>(entity.CompatibleBackendsJson) ?? [];
+            }
+            var capabilities = JsonSerializer.Deserialize<ModelCapabilities>(entity.CapabilitiesJson) ?? new ModelCapabilities();
+            var displayName = string.IsNullOrWhiteSpace(entity.HuggingFaceModelId)
+                ? model.Name
+                : entity.HuggingFaceModelId;
+            result.Add(new LocalModel(displayName, model.Path, model.SizeInBytes, model.LastWriteTimeUtc, model.Format, compatibleBackends, entity.HuggingFaceModelId, capabilities));
+        }
+
+        if (db.ChangeTracker.HasChanges())
+            await db.SaveChangesAsync(cancellationToken);
+
+        return result;
     }
 
     private static async Task<IReadOnlyDictionary<string, string>> GetCompletedDownloadModelIdsAsync(
@@ -895,7 +910,10 @@ public sealed class DataService(
     {
         ArgumentNullException.ThrowIfNull(request);
         return FlowRouteCoreAsync(
-            FlowRoutingService.SelectWorkflowName(request.Tools is { Count: > 0 }, FlowRoutingService.ContainsImage(request.Messages)),
+            FlowRoutingService.SelectWorkflowName(
+                request.Tools is { Count: > 0 },
+                FlowRoutingService.ContainsImage(request.Messages),
+                request.EsiWorkflow),
             request.Model,
             cancellationToken);
     }
@@ -970,9 +988,14 @@ public sealed class DataService(
                 var backendVariantId = request.BackendVariantId;
                 var backendRoute = modelRuntime.GetBackendRoute(backendVariantId)
                     ?? throw new InvalidOperationException($"No backend route is registered for '{backendVariantId}'.");
-                requestedBackend = modelRuntime.GetBackendFamily(backendVariantId) == ConfigurationBackend.Vllm
-                    ? "vLLM"
-                    : backendRoute;
+                requestedBackend = modelRuntime.GetBackendFamily(backendVariantId) switch
+                {
+                    ConfigurationBackend.Vllm => "vLLM",
+                    ConfigurationBackend.Strata => "Strata",
+                    ConfigurationBackend.OpenVino => "OpenVINO",
+                    ConfigurationBackend.Llama => backendRoute,
+                    _ => backendRoute
+                };
             }
 
             var validatedBackend = ValidateChatBackend(requestedBackend);
@@ -1002,6 +1025,7 @@ public sealed class DataService(
             },
             ConfigurationBackend.OpenVino => "OpenVINO",
             ConfigurationBackend.Vllm => "vLLM",
+            ConfigurationBackend.Strata => "Strata",
             _ => throw new ArgumentOutOfRangeException(nameof(configuration), configuration.Backend, "Unsupported backend family.")
         };
         return (request with
@@ -1065,29 +1089,6 @@ public sealed class DataService(
 
         return updatedSettings;
     }
-
-    public Task<BackendRuntimeOptions> BackendRuntimePackage_ReadAsync(CancellationToken cancellationToken = default) =>
-        effectiveBackendRuntimeCatalog is null
-            ? Task.FromResult(new BackendRuntimeOptions())
-            : effectiveBackendRuntimeCatalog.ReadAsync(cancellationToken);
-
-    public Task<BackendRuntimeOptions> BackendRuntimePackage_CreateAsync(BackendRuntimeOptions options, CancellationToken cancellationToken = default) =>
-        UpdateBackendRuntimeOptionsAsync(options, cancellationToken);
-
-    public Task<BackendRuntimeOptions> BackendRuntimePackage_UpdateAsync(BackendRuntimeOptions options, CancellationToken cancellationToken = default) =>
-        UpdateBackendRuntimeOptionsAsync(options, cancellationToken);
-
-    public async Task BackendRuntimePackage_DeleteAsync(string packageId, CancellationToken cancellationToken = default)
-    {
-        var options = await BackendRuntimePackage_ReadAsync(cancellationToken).ConfigureAwait(false);
-        options.Packages.RemoveAll(package => package.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase));
-        await UpdateBackendRuntimeOptionsAsync(options, cancellationToken).ConfigureAwait(false);
-    }
-
-    private Task<BackendRuntimeOptions> UpdateBackendRuntimeOptionsAsync(BackendRuntimeOptions options, CancellationToken cancellationToken) =>
-        effectiveBackendRuntimeCatalog is null
-            ? Task.FromResult(options)
-            : effectiveBackendRuntimeCatalog.UpdateAsync(options, cancellationToken);
 
     public async Task<IReadOnlyList<ModelSettings>> ModelSettings_ReadAsync(CancellationToken cancellationToken = default)
     {
@@ -1162,10 +1163,13 @@ public sealed class DataService(
 
     private async Task<ModelLoadStatus> LoadConfiguredModelCoreAsync(ApplicationModelLoadRequest request)
     {
-        var model = (await Model_UpdateAsync(CancellationToken.None)).SingleOrDefault(item => item.Id == request.ModelId)
+        var model = (await Model_ReadAsync(CancellationToken.None)).SingleOrDefault(item => item.Id == request.ModelId)
             ?? throw new KeyNotFoundException($"The model '{request.ModelId}' was not found.");
         var configuration = await ModelConfiguration_ReadAsync(request.ConfigurationId, CancellationToken.None)
             ?? throw new KeyNotFoundException($"The model configuration '{request.ConfigurationId}' was not found.");
+        if (configuration.Backend is ConfigurationBackend.Sglang or ConfigurationBackend.DotLlm)
+            throw new NotSupportedException(
+                $"The '{configuration.Backend}' backend is no longer supported by Esi.AI Studio.");
         EnsureSupportedBackend(configuration.Backend);
         if (!string.Equals(Path.GetFullPath(model.Path), Path.GetFullPath(configuration.ModelPath), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The selected model configuration does not belong to the selected model.");
@@ -1182,8 +1186,13 @@ public sealed class DataService(
                     DeserializeConfiguration<LoadModelRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path }, ConfigurationJsonOptions),
                 ConfigurationBackend.OpenVino => JsonSerializer.SerializeToElement(
                     DeserializeConfiguration<OpenVinoLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path }, ConfigurationJsonOptions),
+                ConfigurationBackend.Strata when configuration.BackendVariantId == "strata.intel" =>
+                    JsonSerializer.SerializeToElement(
+                        DeserializeConfiguration<StrataLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path },
+                        ConfigurationJsonOptions),
                 ConfigurationBackend.Vllm => JsonSerializer.SerializeToElement(
-                    DeserializeConfiguration<PythonInferenceLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path, Backend = ConfigurationBackend.Vllm }, ConfigurationJsonOptions),
+                    DeserializeConfiguration<VllmLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path, Backend = ConfigurationBackend.Vllm },
+                    ConfigurationJsonOptions),
                 _ => throw new ArgumentException($"The backend variant '{configuration.BackendVariantId}' is not supported by this host.", nameof(request))
             };
             await modelRuntime.LoadBackendAsync(
@@ -1204,14 +1213,25 @@ public sealed class DataService(
                 await modelRuntime.LoadAsync(DeserializeConfiguration<OpenVinoLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path }, CancellationToken.None);
                 break;
             case ConfigurationBackend.Vllm:
-                await LoadPythonModelAsync(DeserializeConfiguration<PythonInferenceLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with
+                await LoadVllmModelAsync(DeserializeConfiguration<VllmLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with
                 {
                     ModelPath = model.Path,
                     Backend = configuration.Backend
                 }, CancellationToken.None);
                 break;
+            case ConfigurationBackend.Strata:
+                await modelRuntime.LoadBackendAsync(
+                    new Esi.AI.Backend.Abstractions.BackendLoadRequest(
+                        model.Path,
+                        "strata.intel",
+                        JsonSerializer.SerializeToElement(
+                            DeserializeConfiguration<StrataLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path },
+                            ConfigurationJsonOptions)),
+                    CancellationToken.None);
+                break;
             default:
-                throw new ArgumentException("The model configuration backend is not supported.", nameof(request));
+                throw new NotSupportedException(
+                    $"The persisted model configuration backend '{configuration.Backend}' is no longer supported.");
         }
 
         return modelRuntime.LoadedModel_Read();
@@ -1295,14 +1315,22 @@ public sealed class DataService(
 
     public async Task<IReadOnlyList<Model>> Model_UpdateAsync(CancellationToken cancellationToken = default)
     {
-        var models = await LocalModel_ReadAsync(cancellationToken);
-        var discoveredModels = models.Select(model => new Model(
-            Guid.Empty, model.Name, model.Path, model.SizeInBytes, model.LastWriteTimeUtc)).ToArray();
-        if (discoveredModels.Length == 0)
-            return await Model_ReadAsync(cancellationToken);
+        await localModelMetadataSync.WaitAsync(cancellationToken);
+        try
+        {
+            var models = await LocalModel_ReadCoreAsync(cancellationToken);
+            var discoveredModels = models.Select(model => new Model(
+                Guid.Empty, model.Name, model.Path, model.SizeInBytes, model.LastWriteTimeUtc)).ToArray();
+            if (discoveredModels.Length == 0)
+                return await Model_ReadAsync(cancellationToken);
 
-        await SyncModelsCoreAsync(discoveredModels, cancellationToken);
-        return await Model_ReadAsync(cancellationToken);
+            await SyncModelsCoreAsync(discoveredModels, cancellationToken);
+            return await Model_ReadAsync(cancellationToken);
+        }
+        finally
+        {
+            localModelMetadataSync.Release();
+        }
     }
 
     public async Task SetModelConfigurationAsync(string modelPath, Guid? configurationId, CancellationToken cancellationToken = default)
@@ -1312,8 +1340,9 @@ public sealed class DataService(
             return;
 
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
-        var model = await db.Models.SingleOrDefaultAsync(item => item.Path == normalizedPath, cancellationToken);
-        if (model is null)
+        var modelExists = await db.Models
+            .AnyAsync(item => item.Path == normalizedPath, cancellationToken);
+        if (!modelExists)
             return;
 
         if (configurationId.HasValue)
@@ -1324,25 +1353,46 @@ public sealed class DataService(
                 throw new ArgumentException("The model configuration does not belong to the selected model.", nameof(configurationId));
         }
 
-        model.ConfigurationId = configurationId;
-        model.UpdatedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
+        await db.Models
+            .Where(item => item.Path == normalizedPath)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.ConfigurationId, configurationId)
+                .SetProperty(item => item.UpdatedAtUtc, DateTime.UtcNow),
+                cancellationToken);
     }
 
     private async Task SyncModelsCoreAsync(IReadOnlyList<Model> models, CancellationToken cancellationToken = default)
     {
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
-        var existing = await db.Models.ToDictionaryAsync(model => model.Path, StringComparer.OrdinalIgnoreCase, cancellationToken);
-        var incomingPaths = models.Select(model => model.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingEntities = await db.Models.AsNoTracking()
+            .OrderByDescending(model => model.UpdatedAtUtc)
+            .ToListAsync(cancellationToken);
+        var existing = new Dictionary<string, ModelEntity>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entity in existingEntities)
+        {
+            if (!existing.ContainsKey(entity.Path))
+                existing.Add(entity.Path, entity);
+        }
+        var incomingModels = models
+            .GroupBy(model => model.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.OrderByDescending(model => model.ConfigurationId.HasValue)
+                .ThenBy(model => model.Id == Guid.Empty)
+                .First())
+            .ToList();
+        var incomingPaths = incomingModels.Select(model => model.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var now = DateTime.UtcNow;
-        foreach (var model in models)
+        foreach (var model in incomingModels)
         {
             if (existing.TryGetValue(model.Path, out var entity))
             {
-                entity.Name = model.Name;
-                entity.SizeInBytes = model.SizeInBytes;
-                entity.LastWriteTimeUtc = model.LastWriteTimeUtc;
-                entity.UpdatedAtUtc = now;
+                await db.Models
+                    .Where(item => item.Id == entity.Id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.Name, model.Name)
+                        .SetProperty(item => item.SizeInBytes, model.SizeInBytes)
+                        .SetProperty(item => item.LastWriteTimeUtc, model.LastWriteTimeUtc)
+                        .SetProperty(item => item.UpdatedAtUtc, now),
+                        cancellationToken);
             }
             else
             {
@@ -1358,8 +1408,14 @@ public sealed class DataService(
                 });
             }
         }
-        db.Models.RemoveRange(existing.Values.Where(model => !incomingPaths.Contains(model.Path)));
-        await db.SaveChangesAsync(cancellationToken);
+        foreach (var entity in existing.Values.Where(model => !incomingPaths.Contains(model.Path)))
+        {
+            await db.Models
+                .Where(item => item.Id == entity.Id)
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+        if (db.ChangeTracker.Entries<ModelEntity>().Any(entry => entry.State == EntityState.Added))
+            await db.SaveChangesAsync(cancellationToken);
     }
 
     #endregion
@@ -1373,7 +1429,11 @@ public sealed class DataService(
             .OrderByDescending(profile => profile.IsDefault)
             .ThenBy(profile => profile.Name)
             .ToArrayAsync(cancellationToken);
-        return entities.Select(ToConfiguration).ToArray();
+        return entities
+            .GroupBy(entity => entity.Id)
+            .Select(group => group.OrderByDescending(entity => entity.UpdatedAtUtc).First())
+            .Select(ToConfiguration)
+            .ToArray();
     }
 
     public async Task<ModelConfiguration?> ModelConfiguration_ReadAsync(Guid id, CancellationToken cancellationToken = default)
@@ -1588,7 +1648,20 @@ public sealed class DataService(
         return modelRuntime.LoadedModel_Read();
     }
 
-    public async Task<ModelLoadStatus> LoadPythonModelAsync(PythonInferenceLoadRequest request, CancellationToken cancellationToken = default)
+    public async Task<ModelLoadStatus> LoadBackendVariantAsync(
+        string modelPath,
+        string backendVariantId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(backendVariantId);
+        await modelRuntime.LoadBackendAsync(
+            new BackendLoadRequest(modelPath, backendVariantId, JsonSerializer.SerializeToElement(new { })),
+            cancellationToken);
+        return modelRuntime.LoadedModel_Read();
+    }
+
+    public async Task<ModelLoadStatus> LoadVllmModelAsync(VllmLoadRequest request, CancellationToken cancellationToken = default)
     {
         if (request.Backend != ConfigurationBackend.Vllm)
             throw new ArgumentException("A vLLM backend is required.", nameof(request));
@@ -1618,64 +1691,6 @@ public sealed class DataService(
     #endregion
 
     #region BackendDiagnostics
-
-    public Task<IReadOnlyList<BackendRuntimeStatus>> BackendRuntime_ReadAsync(CancellationToken cancellationToken = default) =>
-        backendRuntimeInstaller is null
-            ? Task.FromResult<IReadOnlyList<BackendRuntimeStatus>>([])
-            : backendRuntimeInstaller.ReadAsync(cancellationToken);
-
-    public async Task<BackendRuntimeStatus> BackendRuntime_CreateAsync(BackendRuntimeInstallRequest request, CancellationToken cancellationToken = default)
-    {
-        if (backendRuntimeInstaller is null)
-            return new(request.PackageId, ConfigurationBackend.Llama, string.Empty, string.Empty, string.Empty, BackendRuntimeState.Failed,
-                "Backend runtime installation is not configured.", false, true, DateTimeOffset.UtcNow);
-
-        var package = await backendRuntimeInstaller.FindPackageByIdAsync(request.PackageId, cancellationToken).ConfigureAwait(false);
-        if (package is null)
-            return new(request.PackageId, ConfigurationBackend.Llama, string.Empty, string.Empty, string.Empty, BackendRuntimeState.Failed,
-                "The selected backend runtime package is not available in the gallery.", false, true, DateTimeOffset.UtcNow);
-
-        var installing = new BackendRuntimeStatus(package.Id, package.Backend, package.Route, package.RuntimeIdentifier, package.Version,
-            BackendRuntimeState.Installing, "Downloading and verifying backend runtime...", false, package.RequiresRestart, DateTimeOffset.UtcNow);
-        if (backendRuntimePublisher is not null)
-            await backendRuntimePublisher.PublishCreateAsync(installing, cancellationToken).ConfigureAwait(false);
-
-        var result = await backendRuntimeInstaller.InstallAsync(new BackendRuntimeInstallRequest(package.Id), cancellationToken).ConfigureAwait(false);
-        if (backendRuntimePublisher is not null)
-        {
-            if (result.IsInstalled)
-                await backendRuntimePublisher.PublishUpdateAsync(result, cancellationToken).ConfigureAwait(false);
-            else
-                await backendRuntimePublisher.PublishDeleteAsync(result, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (result.IsInstalled)
-        {
-            foreach (var backendId in BackendRequirementMonitor.GetBackendIdsForRuntimeRoute(package.Backend, package.Route))
-                requirementMonitor?.RequestRefresh(backendId);
-        }
-        return result;
-    }
-
-    public async Task<BackendRuntimeStatus> BackendRuntime_UpdateAsync(string packageId, CancellationToken cancellationToken = default)
-    {
-        var status = (await BackendRuntime_ReadAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(item => item.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase));
-        if (status is null)
-            return new(packageId, ConfigurationBackend.Llama, string.Empty, string.Empty, string.Empty, BackendRuntimeState.Failed,
-                "The backend runtime package was not found.", false, true, DateTimeOffset.UtcNow);
-        if (backendRuntimePublisher is not null)
-            await backendRuntimePublisher.PublishUpdateAsync(status, cancellationToken).ConfigureAwait(false);
-        return status;
-    }
-
-    public async Task BackendRuntime_DeleteAsync(string packageId, CancellationToken cancellationToken = default)
-    {
-        var status = (await BackendRuntime_ReadAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(item => item.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase));
-        if (status is not null && backendRuntimePublisher is not null)
-            await backendRuntimePublisher.PublishDeleteAsync(status, cancellationToken).ConfigureAwait(false);
-    }
 
     public Task<OpenVinoDiagnosticsDto> GetDiagnosticsAsync(CancellationToken cancellationToken = default)
     {
@@ -1709,21 +1724,27 @@ public sealed class DataService(
         };
     }
 
-    public async Task<BackendPrerequisiteDiagnostics> GetBackendPrerequisitesAsync(ConfigurationBackend backend, string pythonExecutable = "python3", CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null)
+    public async Task<BackendPrerequisiteDiagnostics> GetBackendPrerequisitesAsync(
+        ConfigurationBackend backend,
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<string>? devices = null)
     {
         EnsureSupportedBackend(backend);
         if (effectiveBackendSandbox is not null)
         {
             return await effectiveBackendSandbox.DiagnoseRequirementsAsync(
                 backend,
-                pythonExecutable,
                 AppContext.BaseDirectory,
                 devices,
                 cancellationToken).ConfigureAwait(false);
         }
 
         if (backend != ConfigurationBackend.OpenVino)
-            return await (backendPrerequisites ?? new BackendPrerequisiteProvisioner()).DiagnoseAsync(backend, pythonExecutable, AppContext.BaseDirectory, cancellationToken: cancellationToken, devices: devices);
+        {
+            return await (backendPrerequisites ?? new BackendPrerequisiteProvisioner())
+                .DiagnoseAsync(backend, cancellationToken: cancellationToken, devices: devices)
+                .ConfigureAwait(false);
+        }
 
         var result = openVinoDiagnostics.Diagnose();
         var checks = result.Checks.Select(check => new BackendPrerequisiteCheck(check.Id, check.Name, check.IsAvailable, check.Detail, check.CanSolve)).ToArray();
@@ -1799,41 +1820,22 @@ public sealed class DataService(
         return updated;
     }
 
-    public async Task<BackendPrerequisiteSolveResult> PrepareBackendAsync(ConfigurationBackend backend, string pythonExecutable = "python3", CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null)
+    public async Task<BackendPrerequisiteSolveResult> PrepareBackendAsync(
+        ConfigurationBackend backend,
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<string>? devices = null)
     {
         EnsureSupportedBackend(backend);
-        if (backend == ConfigurationBackend.Llama)
-        {
-            var route = devices?.FirstOrDefault()?.Split(':', 2)[0] ?? "cpu";
-            var package = backendRuntimeInstaller is null
-                ? null
-                : await backendRuntimeInstaller.FindPackageAsync(backend, route, cancellationToken).ConfigureAwait(false);
-            if (package is null)
-            {
-                var configuredRoutes = backendRuntimeInstaller is null
-                    ? []
-                    : (await backendRuntimeInstaller.ReadAsync(cancellationToken).ConfigureAwait(false))
-                        .Where(status => status.Backend == backend)
-                        .Select(status => status.Route)
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToArray();
-                return new(false,
-                    $"No verified LLama runtime package is configured for route '{route}'.",
-                    $"Configured routes: {(configuredRoutes.Length == 0 ? "none" : string.Join(", ", configuredRoutes))}. Configure a backend gallery package before installing this requirement.");
-            }
-
-            var result = await BackendRuntime_CreateAsync(new BackendRuntimeInstallRequest(package.Id), cancellationToken).ConfigureAwait(false);
-            return new(result.IsInstalled, result.Message, $"Package: {result.PackageId}{Environment.NewLine}Version: {result.Version}{Environment.NewLine}Route: {result.Route}");
-        }
-
-        if (backend != ConfigurationBackend.Vllm)
+        if (backend is not (ConfigurationBackend.Llama or ConfigurationBackend.Vllm or ConfigurationBackend.Strata))
             return new(false, "This backend has no user-space preparation action.", string.Empty);
 
         try
         {
-            var result = await (backendPrerequisites ?? new BackendPrerequisiteProvisioner()).PrepareAsync(backend, pythonExecutable, AppContext.BaseDirectory, cancellationToken: cancellationToken, devices: devices);
+            var result = await (backendPrerequisites ?? new BackendPrerequisiteProvisioner())
+                .PrepareAsync(backend, cancellationToken: cancellationToken, devices: devices)
+                .ConfigureAwait(false);
             requirementMonitor?.RequestRefresh(backend, devices);
-            return new(true, result.Message, $"Python executable: {result.PythonExecutable}{Environment.NewLine}Requirements: {result.RequirementsPath}");
+            return new(true, result.Message, result.Message);
         }
         catch (Exception exception)
         {
@@ -1986,7 +1988,8 @@ public sealed class DataService(
              !string.Equals(normalizedBackend, "SYCL", StringComparison.OrdinalIgnoreCase) &&
              !string.Equals(normalizedBackend, "XPU", StringComparison.OrdinalIgnoreCase) &&
              !string.Equals(normalizedBackend, "CPU", StringComparison.OrdinalIgnoreCase) &&
-             !string.Equals(normalizedBackend, "vLLM", StringComparison.OrdinalIgnoreCase)))
+             !string.Equals(normalizedBackend, "vLLM", StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(normalizedBackend, "Strata", StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException($"Unsupported chat backend '{backend}'.", nameof(backend));
 
         return normalizedBackend;
@@ -2006,7 +2009,27 @@ public sealed class DataService(
     }
 
     private static PersistedChat ToChat(ChatConversationEntity chat) => new(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc,
-        chat.Messages.OrderBy(message => message.CreatedAtUtc).ThenBy(message => message.Id).Select(message => new PersistedChatMessage(message.Role, message.Content, message.CreatedAtUtc, message.ModelPath, message.Backend, message.TokenCount, message.TokensPerSecond, message.TimeToFirstTokenMs, message.PrefillDurationMs, message.DecodeDurationMs)).ToArray());
+        chat.Messages.OrderBy(message => message.CreatedAtUtc).ThenBy(message => message.Id).Select(message =>
+        {
+            var backend = IsStrataModelPath(message.ModelPath)
+                ? "Strata"
+                : message.Backend;
+            return new PersistedChatMessage(
+                message.Role,
+                message.Content,
+                message.CreatedAtUtc,
+                message.ModelPath,
+                backend,
+                message.TokenCount,
+                message.TokensPerSecond,
+                message.TimeToFirstTokenMs,
+                message.PrefillDurationMs,
+                message.DecodeDurationMs);
+        }).ToArray());
+
+    private static bool IsStrataModelPath(string? modelPath) =>
+        !string.IsNullOrWhiteSpace(modelPath) &&
+        string.Equals(Path.GetExtension(modelPath), ".strata", StringComparison.OrdinalIgnoreCase);
 
     private static ModelSettings ToModelSettings(ModelSettingsEntity entity) =>
         new(entity.ModelPath, entity.Backend, entity.ConfigurationJson, entity.ConfigurationId,
@@ -2026,6 +2049,27 @@ public sealed class DataService(
         string configurationJson,
         string? persistedVariantId)
     {
+        if (backend is ConfigurationBackend.Sglang or ConfigurationBackend.DotLlm or ConfigurationBackend.EsiLlm)
+        {
+            if (!string.IsNullOrWhiteSpace(persistedVariantId))
+                return persistedVariantId;
+            try
+            {
+                using var document = JsonDocument.Parse(configurationJson);
+                if (document.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var property in document.RootElement.EnumerateObject())
+                    {
+                        if (!string.IsNullOrWhiteSpace(property.Name))
+                            return property.Name;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+            }
+            return string.Empty;
+        }
         var resolvedVariantId = ResolveBackendVariantId(backend, configurationJson);
         if (!string.IsNullOrWhiteSpace(persistedVariantId) &&
             !string.Equals(persistedVariantId.Trim(), resolvedVariantId, StringComparison.OrdinalIgnoreCase))
@@ -2078,6 +2122,7 @@ public sealed class DataService(
             ConfigurationBackend.Vllm => variantId is "vllm.cuda12" or "vllm.xpu",
             ConfigurationBackend.Sglang => variantId.StartsWith("sglang.", StringComparison.Ordinal),
             ConfigurationBackend.DotLlm => variantId.StartsWith("dotllm.", StringComparison.Ordinal),
+            ConfigurationBackend.Strata => string.Equals(variantId, "strata.intel", StringComparison.Ordinal),
             _ => false
         };
         if (!belongsToBackend)
@@ -2087,14 +2132,14 @@ public sealed class DataService(
     }
 
     private static bool IsSupportedBackend(ConfigurationBackend backend) =>
-        backend is ConfigurationBackend.Llama or ConfigurationBackend.OpenVino or ConfigurationBackend.Vllm;
+        backend is ConfigurationBackend.Llama or ConfigurationBackend.OpenVino or ConfigurationBackend.Vllm or ConfigurationBackend.Strata;
 
     private static void EnsureSupportedBackend(ConfigurationBackend backend)
     {
         if (IsSupportedBackend(backend))
             return;
 
-        if (backend is ConfigurationBackend.Sglang or ConfigurationBackend.DotLlm)
+        if (backend is ConfigurationBackend.Sglang or ConfigurationBackend.DotLlm or ConfigurationBackend.EsiLlm)
             throw new NotSupportedException($"The '{backend}' backend is no longer supported by Esi.AI Studio.");
 
         throw new ArgumentOutOfRangeException(nameof(backend), backend, "Unsupported backend family.");

@@ -1,0 +1,168 @@
+using System.Globalization;
+using System.Text.Json;
+using Esi.AI.Backend.Abstractions;
+using Esi.AI.Models;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Esi.AI.Backend;
+
+/// <summary>Registers the OpenVINO GenAI Model Server container runtime.</summary>
+public sealed class OpenVinoDockerBackendModule : IBackendModule
+{
+    /// <inheritdoc />
+    public BackendVariantDescriptor Descriptor { get; } = new(
+        "openvino",
+        ConfigurationBackend.OpenVino,
+        "OpenVINO",
+        "OpenVINO Model Server container",
+        "OpenVINO");
+
+    /// <inheritdoc />
+    public void AddServices(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<IDockerContainerHost, DockerContainerHost>();
+        services.AddSingleton<IBackendRuntime>(serviceProvider =>
+            new OpenVinoDockerRuntime(serviceProvider.GetRequiredService<IDockerContainerHost>()));
+    }
+}
+
+/// <summary>Runs a local OpenVINO IR or GGUF model through OpenVINO GenAI Model Server.</summary>
+public sealed class OpenVinoDockerRuntime(
+    IDockerContainerHost? containerHost = null,
+    HttpClient? httpClient = null)
+    : DockerOpenAiBackendRuntime(
+        new BackendVariantDescriptor(
+            "openvino",
+            ConfigurationBackend.OpenVino,
+            "OpenVINO",
+            "OpenVINO Model Server container",
+            "OpenVINO"),
+        containerHost,
+        httpClient)
+{
+    private const int ContainerPort = 8000;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <inheritdoc />
+    protected override DockerBackendLaunch CreateLaunch(BackendLoadRequest request, int hostPort)
+    {
+        var configuration = request.Configuration.Deserialize<OpenVinoLoadRequest>(JsonOptions)
+            ?? throw new ArgumentException("An OpenVINO load configuration is required.", nameof(request));
+        var modelPath = Path.GetFullPath(request.ModelPath);
+        if (!string.Equals(Path.GetFullPath(configuration.ModelPath), modelPath, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The OpenVINO configuration model path does not match the backend request.", nameof(request));
+        if (!File.Exists(modelPath) && !Directory.Exists(modelPath))
+            throw new FileNotFoundException("The OpenVINO model path was not found.", modelPath);
+        var targetDevice = configuration.Device.ToUpperInvariant();
+        if (targetDevice is not ("GPU" or "MULTI:GPU" or "NPU"))
+            throw new ArgumentException("OpenVINO container inference requires GPU, MULTI:GPU, or NPU.", nameof(request));
+
+        var modelName = Directory.Exists(modelPath)
+            ? Path.GetFileName(Path.TrimEndingDirectorySeparator(modelPath))
+            : Path.GetFileNameWithoutExtension(modelPath);
+        if (string.IsNullOrWhiteSpace(modelName))
+            throw new ArgumentException("The OpenVINO model path must have a model name.", nameof(request));
+
+        var volumes = new List<DockerVolumeMount>();
+        string modelContainerPath;
+        if (Directory.Exists(modelPath))
+        {
+            volumes.Add(new DockerVolumeMount(modelPath, "/models"));
+            modelContainerPath = "/models";
+        }
+        else
+        {
+            var modelDirectory = Path.GetDirectoryName(modelPath)
+                ?? throw new ArgumentException("The OpenVINO model file has no parent directory.", nameof(request));
+            volumes.Add(new DockerVolumeMount(modelDirectory, "/models"));
+            modelContainerPath = $"/models/{Path.GetFileName(modelPath)}";
+        }
+
+        var arguments = new List<string>
+        {
+            "--model_path", modelContainerPath,
+            "--model_name", modelName,
+            "--task", "text_generation",
+            "--target_device", targetDevice,
+            "--rest_port", ContainerPort.ToString(CultureInfo.InvariantCulture)
+        };
+        if (!string.IsNullOrWhiteSpace(configuration.CacheDirectory))
+        {
+            var cacheDirectory = Path.GetFullPath(configuration.CacheDirectory);
+            Directory.CreateDirectory(cacheDirectory);
+            volumes.Add(new DockerVolumeMount(cacheDirectory, "/cache", ReadOnly: false));
+            arguments.AddRange(["--cache_dir", "/cache"]);
+        }
+
+        if (targetDevice == "NPU" && configuration.Npu is { } npu)
+        {
+            if (npu.MaxPromptLength < 1 || npu.MinResponseLength < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "OpenVINO NPU prompt and response lengths must be positive.");
+            var pluginConfig = new Dictionary<string, object>
+            {
+                ["MAX_PROMPT_LEN"] = npu.MaxPromptLength,
+                ["MIN_RESPONSE_LEN"] = npu.MinResponseLength,
+                ["PREFILL_HINT"] = npu.PrefillHint,
+                ["GENERATE_HINT"] = npu.GenerateHint
+            };
+            arguments.AddRange(["--plugin_config", JsonSerializer.Serialize(pluginConfig)]);
+        }
+
+        var devices = Directory.Exists("/dev/dri")
+            ? new[] { new DockerDevice("/dev/dri", "/dev/dri") }
+            : [];
+        if (devices.Length == 0)
+            throw new DirectoryNotFoundException("OpenVINO GPU/NPU containers require the host /dev/dri device directory.");
+        if (targetDevice == "NPU")
+        {
+            if (!Directory.Exists("/dev/accel"))
+                throw new DirectoryNotFoundException("OpenVINO NPU containers require the host /dev/accel device directory.");
+            devices = [.. devices, new DockerDevice("/dev/accel", "/dev/accel")];
+        }
+
+        var modelDirectoryPath = Directory.Exists(modelPath) ? modelPath : Path.GetDirectoryName(modelPath)!;
+        var supportsImages = File.Exists(Path.Combine(modelDirectoryPath, "openvino_vision_embeddings_model.xml"));
+        var modelSize = GetModelSize(modelPath);
+        var deviceStatuses = configuration.Devices is { Count: > 0 }
+            ? configuration.Devices
+                .Where(device => device.Value.Enabled)
+                .Select(device => new DeviceStatus(
+                    device.Key,
+                    targetDevice,
+                    0,
+                    null,
+                    "Intel",
+                    "OpenVINO"))
+                .ToArray()
+            : [new DeviceStatus(targetDevice, "OpenVINO", 0, null, "Intel", "OpenVINO")];
+
+        return new DockerBackendLaunch(
+            new DockerContainerRequest(
+                $"esi-ai-openvino-{Guid.NewGuid():N}",
+                "openvino/model_server:latest-gpu",
+                hostPort,
+                ContainerPort,
+                arguments,
+                volumes,
+                devices),
+            modelName,
+            modelPath,
+            modelSize,
+            0,
+            0,
+            deviceStatuses,
+            new Dictionary<string, float>(),
+            supportsImages);
+    }
+
+    private static ulong GetModelSize(string modelPath)
+    {
+        if (File.Exists(modelPath))
+            return (ulong)new FileInfo(modelPath).Length;
+
+        return Directory.EnumerateFiles(modelPath, "*", SearchOption.AllDirectories)
+            .Aggregate(0UL, (total, file) => checked(total + (ulong)new FileInfo(file).Length));
+    }
+}

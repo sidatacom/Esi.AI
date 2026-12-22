@@ -106,8 +106,8 @@
                 </article>
 
                 <article class="benchmark-long-mode">
-                    <div class="benchmark-mode-heading"><span class="mode-mark mode-mark-long">128</span><div><h3>128k-Kontextprobe</h3><p>Ein einzelner Lauf, erst nach erfolgreichem Kurzbenchmark.</p></div></div>
-                    <label class="benchmark-field"><span>Kontext-Wiederholungen</span><input type="number" min="1" max="127850" @bind="longRepeatCount" @bind:event="oninput" disabled="@isRunning" /></label>
+                    <div class="benchmark-mode-heading"><span class="mode-mark mode-mark-long">128</span><div><h3>128k-Kontextprobe</h3><p>Ein einzelner Lauf mit dem festen 128k-V2-Template.</p></div></div>
+                    <div class="benchmark-profile-card"><div><span>Fixes Template</span><strong>127850 Wiederholungen · 128k-V2</strong></div></div>
                     <button class="benchmark-secondary" type="button" @onclick="RunLongBenchmarkAsync" disabled="@(!CanStartLongBenchmark)">
                         @(isRunning && activeRunKind == "long" ? "128k-Lauf läuft ..." : "128k-Probe starten")
                     </button>
@@ -174,7 +174,7 @@
             </div>
             @if (results.Any(result => !result.CompletionLengthMatchesLimit || !result.Fits131072Context))
             {
-                <p class="benchmark-warning" role="status">Mindestens ein Lauf hat das Ausgabelimit nicht erreicht oder passt nicht in 131072 Tokens. Für einen fairen Vergleich den Kurzbenchmark mit weniger Kontext-Wiederholungen für alle Profile erneut ausführen.</p>
+                <p class="benchmark-warning" role="status">Mindestens ein Lauf hat das Ausgabelimit nicht erreicht oder passt nicht in das verlangte 128k/131072-Token-Budget. Für einen fairen Vergleich dieselbe 128k-V2-Probe für alle Profile erneut ausführen.</p>
             }
         }
     </section>

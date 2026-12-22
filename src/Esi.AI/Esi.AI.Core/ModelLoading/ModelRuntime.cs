@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Esi.AI.Backend.Abstractions;
-using Esi.AI.Core.Chat;
 using Esi.AI.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -9,9 +8,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Esi.AI.Core.ModelLoading;
 
-/// <summary>
-/// Coordinates all model runtimes and exposes one backend-independent loaded-model view.
-/// </summary>
 /// <summary>Exposes process-wide model runtime cleanup to application lifecycle services.</summary>
 public interface IModelRuntimeShutdown
 {
@@ -19,133 +15,95 @@ public interface IModelRuntimeShutdown
     Task StopAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>Coordinates packaged backend runtimes and publishes one loaded-model collection.</summary>
 public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDisposable
 {
     private static readonly JsonSerializerOptions BackendConfigurationJsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly LlamaModelLoader llama;
-    private readonly OpenVinoModelLoader openVino;
-    private readonly PythonInferenceServer python;
-    private readonly LlamaRuntimeAdapter llamaAdapter;
-    private readonly OpenVinoRuntimeAdapter openVinoAdapter;
-    private readonly PythonRuntimeAdapter pythonAdapter;
-    private readonly BackendRuntimeRegistry runtimeRegistry;
-    private readonly BackendPrerequisiteProvisioner prerequisites;
+    private readonly IBackendRuntimeResolver backendRuntimeResolver;
     private readonly IModelRuntimeStatusPublisher statusPublisher;
     private readonly ModelLifecycleCoordinator lifecycleCoordinator;
-    private readonly OpenVinoLoadGate openVinoLoadGate;
-    private readonly IBackendRuntimeResolver? backendRuntimeResolver;
     private readonly ILogger<ModelRuntime> logger;
     private readonly SemaphoreSlim backendStartupLock = new(1, 1);
     private readonly ConcurrentDictionary<Guid, PendingModel> pendingModels = new();
     private int stopStarted;
+    private int disposed;
 
-    public ModelRuntime()
-        : this(new LlamaModelLoader(), new OpenVinoModelLoader(), new PythonInferenceServer())
-    {
-    }
-
-    public ModelRuntime(LlamaModelLoader llama, OpenVinoModelLoader openVino)
-        : this(llama, openVino, new PythonInferenceServer())
-    {
-    }
-
+    /// <summary>Creates a model runtime coordinator for all registered backend variants.</summary>
+    /// <param name="backendRuntimeResolver">The central backend runtime resolver.</param>
+    /// <param name="statusPublisher">The publisher for client-visible model collection changes.</param>
+    /// <param name="lifecycleCoordinator">The coordinator for load-operation state.</param>
+    /// <param name="logger">The optional structured logger.</param>
     public ModelRuntime(
-        LlamaModelLoader llama,
-        OpenVinoModelLoader openVino,
-        PythonInferenceServer python,
-        BackendPrerequisiteProvisioner? prerequisites = null,
+        IBackendRuntimeResolver backendRuntimeResolver,
         IModelRuntimeStatusPublisher? statusPublisher = null,
         ModelLifecycleCoordinator? lifecycleCoordinator = null,
-        ILogger<ModelRuntime>? logger = null,
-        OpenVinoLoadGate? openVinoLoadGate = null,
-        IBackendRuntimeResolver? backendRuntimeResolver = null)
+        ILogger<ModelRuntime>? logger = null)
     {
-        this.llama = llama ?? throw new ArgumentNullException(nameof(llama));
-        this.openVino = openVino ?? throw new ArgumentNullException(nameof(openVino));
-        this.python = python ?? throw new ArgumentNullException(nameof(python));
-        llamaAdapter = new LlamaRuntimeAdapter(this.llama);
-        openVinoAdapter = new OpenVinoRuntimeAdapter(this.openVino);
-        pythonAdapter = new PythonRuntimeAdapter(this.python);
-        runtimeRegistry = new BackendRuntimeRegistry([llamaAdapter, openVinoAdapter, pythonAdapter]);
-        this.prerequisites = prerequisites ?? new BackendPrerequisiteProvisioner();
+        this.backendRuntimeResolver = backendRuntimeResolver ?? throw new ArgumentNullException(nameof(backendRuntimeResolver));
         this.statusPublisher = statusPublisher ?? NoOpModelRuntimeStatusPublisher.Instance;
         this.lifecycleCoordinator = lifecycleCoordinator ?? new ModelLifecycleCoordinator();
         this.logger = logger ?? NullLogger<ModelRuntime>.Instance;
-        this.openVinoLoadGate = openVinoLoadGate ?? new OpenVinoLoadGate();
-        this.backendRuntimeResolver = backendRuntimeResolver;
     }
 
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (backendRuntimeResolver?.Runtimes.Any(runtime => runtime.Descriptor.Family == ConfigurationBackend.OpenVino) != true)
-            OpenVinoModelLoader.InitializeRuntime();
         return Task.CompletedTask;
     }
 
     /// <summary>Reads the current active and loading loaded-model collection.</summary>
     public ModelLoadStatus LoadedModel_Read()
     {
-        var llamaStatus = llama.GetStatus();
-        var openVinoStatus = openVino.GetStatus();
-        var pythonStatus = python.GetStatus();
-        var backendRuntimeStatuses = backendRuntimeResolver?.Runtimes.Select(runtime => runtime.GetStatus()).ToArray() ?? [];
-        var backendLoadedModels = backendRuntimeStatuses.SelectMany(status => status.LoadedModels).ToArray();
-        var loadedModels = llamaStatus.LoadedModels
-            .Concat(CreateOpenVinoLoadedModels(openVinoStatus))
-            .Concat(pythonStatus.LoadedModels)
-            .Concat(backendLoadedModels)
-            .Concat(CreatePendingModelStatuses(llamaStatus, openVinoStatus, pythonStatus, backendLoadedModels))
-            .ToArray();
+        var statuses = backendRuntimeResolver.Runtimes.Select(runtime => runtime.GetStatus()).ToArray();
+        var loadedModels = statuses.SelectMany(status => status.LoadedModels).ToArray();
+        var pending = CreatePendingModelStatuses(loadedModels);
+        var primaryStatus = statuses
+            .OrderByDescending(status => status.IsModelLoaded)
+            .ThenByDescending(status => status.ModelPath is not null)
+            .FirstOrDefault();
 
-        var activeBackendStatus = backendRuntimeStatuses.FirstOrDefault(status => status.IsModelLoaded);
-        if (activeBackendStatus is not null)
-            return activeBackendStatus with { LoadedModels = loadedModels };
-        if (pythonStatus.IsModelLoaded || pythonStatus.ModelPath is not null)
-            return pythonStatus with { LoadedModels = loadedModels };
-        if (openVinoStatus.IsModelLoaded)
-            return llamaStatus with
-            {
-                ModelPath = llamaStatus.IsModelLoaded ? llamaStatus.ModelPath : openVinoStatus.ModelPath,
-                Backend = llamaStatus.IsModelLoaded ? llamaStatus.Backend : "OpenVINO",
-                IsModelLoaded = true,
-                LoadedModels = loadedModels
-            };
-
-        return llamaStatus with { LoadedModels = loadedModels };
+        return (primaryStatus ?? EmptyStatus()) with
+        {
+            LoadedModels = loadedModels.Concat(pending).ToArray()
+        };
     }
 
     /// <summary>Reads the LLama status without allowing another backend to replace the response.</summary>
     public ModelLoadStatus LoadedLlamaModel_Read()
     {
-        var aggregateStatus = LoadedModel_Read();
-        return llama.GetStatus() with { LoadedModels = aggregateStatus.LoadedModels };
+        var llamaStatus = backendRuntimeResolver.Runtimes
+            .Where(runtime => runtime.Descriptor.Family == ConfigurationBackend.Llama)
+            .Select(runtime => runtime.GetStatus())
+            .FirstOrDefault(status => status.IsModelLoaded || status.ModelPath is not null)
+            ?? EmptyStatus("Llama");
+        return llamaStatus with { LoadedModels = LoadedModel_Read().LoadedModels };
     }
 
-    public OpenVinoModelLoadStatus GetOpenVinoStatus()
+    /// <summary>Returns the current OpenVINO model status from its server-owned runtime.</summary>
+    public OpenVinoModelStatusDto GetOpenVinoStatus()
     {
-        var packagedStatus = TryResolveBackendRuntime("openvino")?.GetStatus();
-        if (packagedStatus is not null)
-            return new OpenVinoModelLoadStatus(
-                packagedStatus.ModelPath,
-                packagedStatus.Backend,
-                packagedStatus.IsModelLoaded,
-                null,
-                null,
-                packagedStatus.LoadLog);
-        return openVino.GetStatus();
+        var status = TryResolveBackendRuntime("openvino")?.GetStatus();
+        return status is null
+            ? new OpenVinoModelStatusDto(null, null, false, 0, string.Empty)
+            : new OpenVinoModelStatusDto(
+                status.ModelPath,
+                status.Backend,
+                status.IsModelLoaded,
+                status.ModelSizeInBytes,
+                status.LoadLog);
     }
 
     /// <summary>Returns the current lifecycle state for all model loading operations.</summary>
     public IReadOnlyList<ModelLifecycleState> ReadLifecycleStates() => lifecycleCoordinator.ReadAll();
 
+    /// <summary>Checks image capability against the runtime owning the requested model.</summary>
     public bool SupportsImageInput(string backend, string? modelPath)
     {
-        var matchingRuntimes = backendRuntimeResolver?.Runtimes
+        var matchingRuntimes = backendRuntimeResolver.Runtimes
             .Where(runtime => runtime.GetStatus().LoadedModels.Any(model =>
                 string.Equals(model.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase)))
-            .ToArray() ?? [];
+            .ToArray();
         if (matchingRuntimes.Length == 1)
             return matchingRuntimes[0].SupportsImageInput(modelPath);
         if (matchingRuntimes.Length > 1)
@@ -157,108 +115,84 @@ public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDispo
                 return matchingRoute.SupportsImageInput(modelPath);
         }
 
-        try
-        {
-            return runtimeRegistry.Resolve(backend).SupportsImageInput(modelPath);
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
+        return false;
     }
 
+    /// <summary>Loads a LLama model through its selected central backend runtime.</summary>
     public Task LoadAsync(LoadModelRequest request, CancellationToken cancellationToken = default)
     {
-        var packagedRuntime = TryResolveBackendRuntime(ConfigurationBackend.Llama, request.Backend);
-        if (packagedRuntime is not null)
-        {
-            var packagedRequest = new BackendLoadRequest(
-                request.ModelPath,
-                packagedRuntime.Descriptor.Id,
-                JsonSerializer.SerializeToElement(request, BackendConfigurationJsonOptions));
-            return LoadBackendAsync(packagedRequest, cancellationToken);
-        }
-
-        return TrackPendingModelAsync(request.ModelPath, ConfigurationBackend.Llama, request.Backend, async () =>
-        {
-            await prerequisites.PrepareAsync(
-                ConfigurationBackend.Llama,
-                cancellationToken: cancellationToken,
-                devices: [$"{request.Backend.ToLowerInvariant()}:0"]).ConfigureAwait(false);
-            await llamaAdapter.LoadAsync(request, cancellationToken).ConfigureAwait(false);
-        }, cancellationToken: cancellationToken);
+        ArgumentNullException.ThrowIfNull(request);
+        var runtime = backendRuntimeResolver.Resolve(ConfigurationBackend.Llama, request.Backend);
+        return LoadBackendAsync(new BackendLoadRequest(
+            request.ModelPath,
+            runtime.Descriptor.Id,
+            JsonSerializer.SerializeToElement(request, BackendConfigurationJsonOptions)), cancellationToken);
     }
 
-    public Task LoadAsync(
-        OpenVinoLoadRequest request,
-        CancellationToken cancellationToken = default)
+    /// <summary>Loads an OpenVINO model through its central container runtime.</summary>
+    public Task LoadAsync(OpenVinoLoadRequest request, CancellationToken cancellationToken = default)
     {
-        if (TryResolveBackendRuntime("openvino") is { } packagedRuntime)
-        {
-            var packagedRequest = new BackendLoadRequest(
-                request.ModelPath,
-                packagedRuntime.Descriptor.Id,
-                JsonSerializer.SerializeToElement(request, BackendConfigurationJsonOptions));
-            return LoadBackendAsync(packagedRequest, cancellationToken);
-        }
-
-        return ExecuteOpenVinoLoadAsync(() => TrackPendingModelAsync(request.ModelPath, ConfigurationBackend.OpenVino, request.Device, async () =>
-        {
-            await prerequisites.PrepareAsync(ConfigurationBackend.OpenVino, cancellationToken: cancellationToken).ConfigureAwait(false);
-            await openVinoAdapter.LoadAsync(request, cancellationToken).ConfigureAwait(false);
-        }, cancellationToken: cancellationToken));
+        ArgumentNullException.ThrowIfNull(request);
+        var runtime = backendRuntimeResolver.Resolve(ConfigurationBackend.OpenVino, "OpenVINO");
+        return LoadBackendAsync(new BackendLoadRequest(
+            request.ModelPath,
+            runtime.Descriptor.Id,
+            JsonSerializer.SerializeToElement(request, BackendConfigurationJsonOptions)), cancellationToken);
     }
 
-    public Task LoadAsync(PythonInferenceLoadRequest request, CancellationToken cancellationToken = default)
+    /// <summary>Loads a vLLM model through the selected registered backend variant.</summary>
+    public Task LoadAsync(VllmLoadRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Backend != ConfigurationBackend.Vllm)
-            throw new ArgumentException("The Python inference runtime supports only vLLM.", nameof(request));
-        var variantId = request.Backend == ConfigurationBackend.Vllm
-            ? request.EnableXpuGraph || request.Device.Contains("xpu", StringComparison.OrdinalIgnoreCase) || request.Devices?.Any(device => device.Contains("xpu", StringComparison.OrdinalIgnoreCase)) == true
-                ? "vllm.xpu"
-                : "vllm.cuda12"
-            : string.Empty;
-        if (!string.IsNullOrWhiteSpace(variantId) && TryResolveBackendRuntime(variantId) is { } packagedRuntime)
-        {
-            var packagedRequest = new BackendLoadRequest(
-                request.ModelPath,
-                packagedRuntime.Descriptor.Id,
-                JsonSerializer.SerializeToElement(request, BackendConfigurationJsonOptions));
-            return LoadBackendAsync(packagedRequest, cancellationToken);
-        }
+            throw new ArgumentException("The vLLM request must select the vLLM backend.", nameof(request));
 
-        return TrackPendingModelAsync(request.ModelPath, request.Backend, "vLLM",
-            () => pythonAdapter.LoadAsync(request, cancellationToken),
-            cancellationToken: cancellationToken);
+        var variantId = request.EnableXpuGraph ||
+            request.Device.Contains("xpu", StringComparison.OrdinalIgnoreCase) ||
+            request.Devices?.Any(device => device.Contains("xpu", StringComparison.OrdinalIgnoreCase)) == true
+                ? "vllm.xpu"
+                : "vllm.cuda12";
+        var runtime = backendRuntimeResolver.Resolve(variantId);
+        return LoadBackendAsync(new BackendLoadRequest(
+            request.ModelPath,
+            runtime.Descriptor.Id,
+            JsonSerializer.SerializeToElement(request, BackendConfigurationJsonOptions)), cancellationToken);
     }
 
+    /// <summary>Loads a model through one registered backend variant.</summary>
     public Task LoadBackendAsync(BackendLoadRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (string.Equals(request.VariantId, "llama.cuda12", StringComparison.OrdinalIgnoreCase))
-            BackendRuntimePaths.PreloadCuda12RuntimeDependencies();
-
-        var runtime = backendRuntimeResolver?.Resolve(request.VariantId)
-            ?? throw new InvalidOperationException("No packaged backend runtime resolver is registered.");
-        return TrackPendingModelAsync(request.ModelPath, runtime.Descriptor.Family, runtime.Descriptor.RuntimeName,
-            () => runtime.LoadAsync(request, cancellationToken), request.VariantId, cancellationToken);
+        var runtime = backendRuntimeResolver.Resolve(request.VariantId);
+        return TrackPendingModelAsync(
+            request.ModelPath,
+            runtime.Descriptor.Family,
+            runtime.Descriptor.RuntimeName,
+            () => runtime.LoadAsync(request, cancellationToken),
+            request.VariantId,
+            cancellationToken);
     }
 
-    public bool HasBackendRuntime(string variantId) => TryResolveBackendRuntime(variantId) is not null;
+    /// <summary>Checks whether a backend variant is registered.</summary>
+    public bool HasBackendRuntime(string variantId) =>
+        backendRuntimeResolver.Runtimes.Any(runtime =>
+            string.Equals(runtime.Descriptor.Id, variantId, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Gets the display route for a registered backend variant.</summary>
     public string? GetBackendRoute(string variantId) => TryResolveBackendRuntime(variantId)?.Descriptor.Route;
 
-    /// <summary>Gets the configuration backend family for a registered packaged variant.</summary>
+    /// <summary>Gets the family for a registered backend variant.</summary>
     public ConfigurationBackend? GetBackendFamily(string variantId) => TryResolveBackendRuntime(variantId)?.Descriptor.Family;
 
+    /// <summary>Gets the loaded runtime variant for a model path.</summary>
     public string? GetLoadedBackendVariantId(string? modelPath, string? requestedVariantId = null)
     {
-        if (backendRuntimeResolver is null || string.IsNullOrWhiteSpace(modelPath))
+        if (string.IsNullOrWhiteSpace(modelPath))
             return null;
         var matches = backendRuntimeResolver.Runtimes
             .SelectMany(runtime => runtime.GetStatus().LoadedModels)
-            .Where(model => model.IsModelLoaded && string.Equals(model.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase))
+            .Where(model => model.IsModelLoaded &&
+                string.Equals(model.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase))
             .Where(model => string.IsNullOrWhiteSpace(requestedVariantId) ||
                 string.Equals(model.BackendVariantId, requestedVariantId, StringComparison.OrdinalIgnoreCase))
             .Select(model => model.BackendVariantId)
@@ -269,190 +203,106 @@ public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDispo
         {
             0 => null,
             1 => matches[0],
-            _ => throw new InvalidOperationException($"Multiple packaged backend variants have loaded '{modelPath}'.")
+            _ => throw new InvalidOperationException($"Multiple backend variants have loaded '{modelPath}'.")
         };
     }
 
+    /// <summary>Generates a normalized response through the selected backend runtime.</summary>
     public Task<GenerationResult> GenerateBackendAsync(
         OpenAiBackendChatRequest request,
         Func<string, Task>? onToken = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (string.IsNullOrWhiteSpace(request.BackendVariantId))
-            throw new ArgumentException("A packaged backend variant ID is required.", nameof(request));
-        var runtime = backendRuntimeResolver?.Resolve(request.BackendVariantId)
-            ?? throw new InvalidOperationException("No packaged backend runtime resolver is registered.");
-        return runtime.GenerateAsync(request, onToken, cancellationToken);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.BackendVariantId);
+        return backendRuntimeResolver.Resolve(request.BackendVariantId)
+            .GenerateAsync(request, onToken, cancellationToken);
     }
 
-    public Task LoadLlamaAsync(
-        string modelPath,
-        string backend,
-        int gpuLayerCount,
-        uint contextSize,
-        IReadOnlyDictionary<string, float>? vulkanDeviceWeights,
-        LlamaLoadOptions? advanced,
-        CancellationToken cancellationToken = default) =>
-        TrackPendingModelAsync(
-            modelPath,
-            ConfigurationBackend.Llama,
-            backend,
-            () => llama.LoadAsync(modelPath, backend, gpuLayerCount, contextSize, vulkanDeviceWeights, advanced, cancellationToken),
-            cancellationToken: cancellationToken);
+    /// <summary>Stops all LLama containers and publishes the resulting model collection.</summary>
+    public Task StopLlamaAsync(CancellationToken cancellationToken = default) =>
+        StopFamilyAsync(ConfigurationBackend.Llama, cancellationToken);
 
-    public async Task StopLlamaAsync(CancellationToken cancellationToken = default)
-    {
-        await llama.StopAsync(cancellationToken).ConfigureAwait(false);
-        if (backendRuntimeResolver is not null)
-        {
-            foreach (var runtime in backendRuntimeResolver.Runtimes.Where(runtime => runtime.Descriptor.Family == ConfigurationBackend.Llama))
-                await runtime.StopAsync(cancellationToken).ConfigureAwait(false);
-        }
-        await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
-    }
+    /// <summary>Stops all OpenVINO containers and publishes the resulting model collection.</summary>
+    public Task UnloadOpenVinoAsync(CancellationToken cancellationToken = default) =>
+        StopFamilyAsync(ConfigurationBackend.OpenVino, cancellationToken);
 
-    /// <summary>
-    /// Stops every active model runtime and releases its loaded model resources.
-    /// </summary>
-    /// <param name="cancellationToken">A token that observes the host shutdown deadline.</param>
-    /// <inheritdoc />
-    public async Task StopAsync(CancellationToken cancellationToken = default)
-    {
-        if (Interlocked.Exchange(ref stopStarted, 1) != 0)
-            return;
+    /// <summary>Stops all vLLM runtimes and publishes the resulting model collection.</summary>
+    public Task StopVllmAsync(CancellationToken cancellationToken = default) =>
+        StopFamilyAsync(ConfigurationBackend.Vllm, cancellationToken);
 
-        var failures = new List<Exception>();
-        var stopOperations = new List<(string Runtime, Func<Task> Stop)>
-        {
-            ("LLama", () => llama.StopAsync(cancellationToken)),
-            ("OpenVINO", () => ExecuteOpenVinoOperationAsync(() => openVino.UnloadAsync(cancellationToken))),
-            ("Python", () => python.StopAsync(cancellationToken))
-        };
-        if (backendRuntimeResolver is not null)
-        {
-            foreach (var runtime in backendRuntimeResolver.Runtimes)
-                stopOperations.Add((runtime.Descriptor.Id, () => runtime.StopAsync(cancellationToken)));
-        }
-        await Task.WhenAll(stopOperations.Select(operation =>
-            StopRuntimeAsync(operation.Runtime, operation.Stop, failures))).ConfigureAwait(false);
-        await PublishStatusAsync(
-            "LoadedModel_Delete",
-            () => statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken)).ConfigureAwait(false);
+    /// <summary>Unloads one model from its owning LLama backend container.</summary>
+    public Task UnloadLlamaAsync(string modelPath, CancellationToken cancellationToken = default) =>
+        UnloadAsync(modelPath, ConfigurationBackend.Llama, cancellationToken);
 
-        if (failures.Count > 0)
-        {
-            throw new AggregateException("One or more model runtimes failed to stop.", failures);
-        }
-    }
-
-    public async Task UnloadLlamaAsync(string modelPath, CancellationToken cancellationToken = default)
-    {
-        var variantId = GetLoadedBackendVariantId(modelPath);
-        if (!string.IsNullOrWhiteSpace(variantId))
-        {
-            await backendRuntimeResolver!.Resolve(variantId).UnloadAsync(modelPath, cancellationToken).ConfigureAwait(false);
-            await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        await llama.UnloadAsync(modelPath, cancellationToken).ConfigureAwait(false);
-        await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
-    }
-
-    public LlamaChatSession CreateLlamaChatSession(string systemPrompt, string? modelPath = null) =>
-        llama.CreateChatSession(systemPrompt, modelPath);
-
-    public Task LoadOpenVinoAsync(
-        string modelPath,
-        string device,
-        CancellationToken cancellationToken,
-        OpenVinoGenerationOptions? generationOptions,
-        string? cacheDirectory,
-        OpenVinoNpuOptions? npuOptions) =>
-        ExecuteOpenVinoLoadAsync(() => TrackPendingModelAsync(
-            modelPath,
-            ConfigurationBackend.OpenVino,
-            device,
-            () => openVino.LoadAsync(modelPath, device, cancellationToken, generationOptions, cacheDirectory, npuOptions),
-            cancellationToken: cancellationToken));
-
-    public OpenVinoChatSession CreateOpenVinoChatSession() => openVino.CreateChatSession();
-
-    public async Task UnloadOpenVinoAsync(CancellationToken cancellationToken = default)
-    {
-        var packagedRuntime = TryResolveBackendRuntime("openvino");
-        var packagedModelPath = packagedRuntime?.GetStatus().ModelPath;
-        if (packagedRuntime is not null && !string.IsNullOrWhiteSpace(packagedModelPath))
-        {
-            await packagedRuntime.UnloadAsync(packagedModelPath, cancellationToken).ConfigureAwait(false);
-            await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        await ExecuteOpenVinoOperationAsync(() => openVino.UnloadAsync(cancellationToken)).ConfigureAwait(false);
-        await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task StopPythonAsync(CancellationToken cancellationToken = default)
-    {
-        await python.StopAsync(cancellationToken).ConfigureAwait(false);
-        if (backendRuntimeResolver is not null)
-        {
-            foreach (var runtime in backendRuntimeResolver.Runtimes.Where(runtime => runtime.Descriptor.Family == ConfigurationBackend.Vllm))
-                await runtime.StopAsync(cancellationToken).ConfigureAwait(false);
-        }
-        await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
-    }
-
-    public PythonInferenceChatSession CreatePythonChatSession() => python.CreateChatSession();
-
+    /// <summary>Unloads one model from the selected backend family.</summary>
     public async Task UnloadAsync(
         string modelPath,
         ConfigurationBackend backend,
         CancellationToken cancellationToken = default,
         string backendVariantId = "")
     {
-        var packagedVariantId = string.IsNullOrWhiteSpace(backendVariantId)
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
+        var variantId = string.IsNullOrWhiteSpace(backendVariantId)
             ? GetLoadedBackendVariantId(modelPath)
             : backendVariantId;
-        if (!string.IsNullOrWhiteSpace(packagedVariantId))
-        {
-            var packagedRuntime = backendRuntimeResolver!.Resolve(packagedVariantId);
-            if (packagedRuntime.Descriptor.Family != backend)
-                throw new ArgumentException(
-                    $"Backend variant '{packagedVariantId}' belongs to '{packagedRuntime.Descriptor.Family}', not '{backend}'.",
-                    nameof(backendVariantId));
+        if (string.IsNullOrWhiteSpace(variantId))
+            throw new InvalidOperationException($"No backend runtime currently owns model '{modelPath}'.");
 
-            await packagedRuntime.UnloadAsync(modelPath, cancellationToken).ConfigureAwait(false);
-            await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
-            return;
-        }
+        var runtime = backendRuntimeResolver.Resolve(variantId);
+        if (runtime.Descriptor.Family != backend)
+            throw new ArgumentException(
+                $"Backend variant '{variantId}' belongs to '{runtime.Descriptor.Family}', not '{backend}'.",
+                nameof(backendVariantId));
 
-        if (backend == ConfigurationBackend.OpenVino)
-            await ExecuteOpenVinoOperationAsync(() => openVino.UnloadAsync(cancellationToken));
-        else if (backend == ConfigurationBackend.Vllm)
-            await python.StopAsync(cancellationToken);
-        else
-            await llama.UnloadAsync(modelPath, cancellationToken);
-
+        await runtime.UnloadAsync(modelPath, cancellationToken).ConfigureAwait(false);
         await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Stops every active model runtime and releases its loaded models.</summary>
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.Exchange(ref stopStarted, 1) != 0)
+            return;
+
+        var failures = new List<Exception>();
+        await Task.WhenAll(backendRuntimeResolver.Runtimes.Select(runtime =>
+            StopRuntimeAsync(runtime.Descriptor.Id, () => runtime.StopAsync(cancellationToken), failures))).ConfigureAwait(false);
+        await PublishStatusAsync(
+            "LoadedModel_Delete",
+            () => statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken)).ConfigureAwait(false);
+        if (failures.Count > 0)
+            throw new AggregateException("One or more model runtimes failed to stop.", failures);
+    }
+
+    /// <inheritdoc />
     public void Dispose()
     {
-        llama.Dispose();
-        openVino.Dispose();
-        python.Dispose();
+        if (Interlocked.Exchange(ref disposed, 1) == 0)
+            backendStartupLock.Dispose();
+    }
+
+    private async Task StopFamilyAsync(ConfigurationBackend family, CancellationToken cancellationToken)
+    {
+        var failures = new List<Exception>();
+        await Task.WhenAll(backendRuntimeResolver.Runtimes
+            .Where(runtime => runtime.Descriptor.Family == family)
+            .Select(runtime => StopRuntimeAsync(
+                runtime.Descriptor.Id,
+                () => runtime.StopAsync(cancellationToken),
+                failures))).ConfigureAwait(false);
+        if (failures.Count > 0)
+            throw new AggregateException($"One or more {family} runtimes failed to stop.", failures);
+        await statusPublisher.LoadedModel_DeleteAsync(LoadedModel_Read(), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task TrackPendingModelAsync(
         string modelPath,
         ConfigurationBackend backend,
-        string runtime,
+        string runtimeName,
         Func<Task> load,
-        string backendVariantId = "",
-        CancellationToken cancellationToken = default)
+        string backendVariantId,
+        CancellationToken cancellationToken)
     {
         var key = Guid.NewGuid();
         var pendingRegistered = false;
@@ -463,14 +313,14 @@ public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDispo
         {
             await backendStartupLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             startupLockHeld = true;
-            pendingModels[key] = new PendingModel(modelPath, backend, runtime, backendVariantId);
+            pendingModels[key] = new PendingModel(modelPath, backend, runtimeName, backendVariantId);
             pendingRegistered = true;
-            lifecycleCoordinator.Begin(modelPath, backend, runtime);
+            lifecycleCoordinator.Begin(modelPath, backend, runtimeName);
             await PublishStatusAsync(
                 "LoadedModel_Create",
                 () => statusPublisher.LoadedModel_CreateAsync(LoadedModel_Read())).ConfigureAwait(false);
 
-            await StopUnusedBackendsAsync(key, backend, backendVariantId, cancellationToken).ConfigureAwait(false);
+            await StopUnusedBackendsAsync(key, backendVariantId, cancellationToken).ConfigureAwait(false);
             backendStartupLock.Release();
             startupLockHeld = false;
 
@@ -490,9 +340,10 @@ public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDispo
             {
                 pendingModels.TryRemove(key, out _);
                 if (completed)
-                    lifecycleCoordinator.Complete(modelPath, backend, runtime);
+                    lifecycleCoordinator.Complete(modelPath, backend, runtimeName);
                 else if (loadFailure is not null)
-                    lifecycleCoordinator.Fail(modelPath, backend, runtime, loadFailure.Message);
+                    lifecycleCoordinator.Fail(modelPath, backend, runtimeName, loadFailure.Message);
+
                 var status = LoadedModel_Read();
                 await PublishStatusAsync(
                     "LoadedModel_Update",
@@ -509,87 +360,53 @@ public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDispo
 
     private async Task StopUnusedBackendsAsync(
         Guid currentOperationId,
-        ConfigurationBackend requestedBackend,
         string requestedBackendVariantId,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var failures = new List<Exception>();
-
-        if (backendRuntimeResolver is not null)
+        foreach (var runtime in backendRuntimeResolver.Runtimes)
         {
-            foreach (var runtime in backendRuntimeResolver.Runtimes)
-            {
-                var descriptor = runtime.Descriptor;
-                if (string.Equals(descriptor.Id, requestedBackendVariantId, StringComparison.OrdinalIgnoreCase) ||
-                    runtime.GetStatus().IsModelLoaded ||
-                    HasPendingBackendLoad(currentOperationId, descriptor.Family, descriptor.Id))
-                    continue;
+            if (string.Equals(runtime.Descriptor.Id, requestedBackendVariantId, StringComparison.OrdinalIgnoreCase) ||
+                runtime.GetStatus().IsModelLoaded ||
+                HasPendingBackendLoad(currentOperationId, runtime.Descriptor.Id))
+                continue;
 
-                await StopRuntimeAsync(
-                    descriptor.Id,
-                    () => runtime.StopAsync(CancellationToken.None),
-                    failures).ConfigureAwait(false);
-            }
-        }
-
-        if (!(requestedBackend == ConfigurationBackend.Llama && string.IsNullOrWhiteSpace(requestedBackendVariantId)) &&
-            !llama.GetStatus().IsModelLoaded &&
-            !HasPendingLegacyBackendLoad(currentOperationId, ConfigurationBackend.Llama))
-        {
-            await StopRuntimeAsync("LLama", () => llama.StopAsync(CancellationToken.None), failures).ConfigureAwait(false);
-        }
-
-        if (!(requestedBackend == ConfigurationBackend.OpenVino && string.IsNullOrWhiteSpace(requestedBackendVariantId)) &&
-            !openVino.GetStatus().IsModelLoaded &&
-            !HasPendingLegacyBackendLoad(currentOperationId, ConfigurationBackend.OpenVino))
-        {
-            await StopRuntimeAsync("OpenVINO", () => openVino.UnloadAsync(CancellationToken.None), failures).ConfigureAwait(false);
-        }
-
-        if (!(requestedBackend == ConfigurationBackend.Vllm && string.IsNullOrWhiteSpace(requestedBackendVariantId)) &&
-            !python.GetStatus().IsModelLoaded &&
-            !HasPendingLegacyBackendLoad(currentOperationId, ConfigurationBackend.Vllm))
-        {
-            await StopRuntimeAsync("Python", () => python.StopAsync(CancellationToken.None), failures).ConfigureAwait(false);
+            await StopRuntimeAsync(
+                runtime.Descriptor.Id,
+                () => runtime.StopAsync(CancellationToken.None),
+                failures).ConfigureAwait(false);
         }
 
         if (failures.Count > 0)
             throw new AggregateException("Could not stop unused backend runtimes before starting a backend.", failures);
-
         cancellationToken.ThrowIfCancellationRequested();
     }
 
-    private bool HasPendingBackendLoad(Guid currentOperationId, ConfigurationBackend backend, string backendVariantId) =>
+    private bool HasPendingBackendLoad(Guid currentOperationId, string backendVariantId) =>
         pendingModels.Any(pending =>
             pending.Key != currentOperationId &&
-            pending.Value.Backend == backend &&
-            (string.IsNullOrWhiteSpace(pending.Value.BackendVariantId) ||
-                string.Equals(pending.Value.BackendVariantId, backendVariantId, StringComparison.OrdinalIgnoreCase)));
+            string.Equals(pending.Value.BackendVariantId, backendVariantId, StringComparison.OrdinalIgnoreCase));
 
-    private bool HasPendingLegacyBackendLoad(Guid currentOperationId, ConfigurationBackend backend) =>
-        pendingModels.Any(pending =>
-            pending.Key != currentOperationId &&
-            pending.Value.Backend == backend &&
-            string.IsNullOrWhiteSpace(pending.Value.BackendVariantId));
-
-    private async Task ExecuteOpenVinoLoadAsync(Func<Task> load)
-        => await ExecuteOpenVinoOperationAsync(load).ConfigureAwait(false);
-
-    private async Task ExecuteOpenVinoOperationAsync(Func<Task> operation)
-    {
-        if (!openVinoLoadGate.TryEnter())
-            throw new InvalidOperationException("An OpenVINO model operation is already in progress.");
-
-        try
-        {
-            await operation().ConfigureAwait(false);
-        }
-        finally
-        {
-            openVinoLoadGate.Exit();
-        }
-    }
+    private IReadOnlyList<LoadedModelStatus> CreatePendingModelStatuses(IReadOnlyCollection<LoadedModelStatus> loadedModels) =>
+        pendingModels.Values
+            .Where(pending => !loadedModels.Any(model =>
+                string.Equals(model.BackendVariantId, pending.BackendVariantId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(model.ModelPath, pending.ModelPath, StringComparison.OrdinalIgnoreCase)))
+            .Select(pending => new LoadedModelStatus(
+                pending.ModelPath,
+                pending.Backend,
+                pending.Runtime,
+                0,
+                0,
+                0,
+                [],
+                null,
+                backendRuntimeResolver.Resolve(pending.BackendVariantId).GetStatus().LoadLog,
+                IsLoading: true,
+                IsModelLoaded: false,
+                BackendVariantId: pending.BackendVariantId))
+            .ToArray();
 
     private async Task PublishStatusAsync(string eventName, Func<Task> publish)
     {
@@ -617,101 +434,20 @@ public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDispo
         }
     }
 
-    private IReadOnlyList<LoadedModelStatus> CreatePendingModelStatuses(
-        ModelLoadStatus llamaStatus,
-        OpenVinoModelLoadStatus openVinoStatus,
-        ModelLoadStatus pythonStatus,
-        IReadOnlyCollection<LoadedModelStatus> backendLoadedModels) =>
-        pendingModels.Values
-            .Where(pending => !IsAlreadyLoaded(pending, llamaStatus, openVinoStatus, pythonStatus, backendLoadedModels))
-            .Select(pending => new LoadedModelStatus(
-                pending.ModelPath,
-                pending.Backend,
-                pending.Runtime,
-                0,
-                0,
-                0,
-                [],
-                null,
-                GetPendingLoadLog(pending.Backend, llamaStatus, openVinoStatus, pythonStatus),
-                true,
-                false,
-                pending.BackendVariantId)).ToArray();
-
-    private static bool IsAlreadyLoaded(
-        PendingModel pending,
-        ModelLoadStatus llamaStatus,
-        OpenVinoModelLoadStatus openVinoStatus,
-        ModelLoadStatus pythonStatus,
-        IReadOnlyCollection<LoadedModelStatus> backendLoadedModels)
-    {
-        if (!string.IsNullOrWhiteSpace(pending.BackendVariantId))
-            return backendLoadedModels.Any(model =>
-                model.IsModelLoaded &&
-                string.Equals(model.BackendVariantId, pending.BackendVariantId, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(model.ModelPath, pending.ModelPath, StringComparison.OrdinalIgnoreCase));
-
-        if (pending.Backend == ConfigurationBackend.OpenVino)
-            return openVinoStatus.IsModelLoaded && string.Equals(openVinoStatus.ModelPath, pending.ModelPath, StringComparison.OrdinalIgnoreCase);
-
-        var loadedModels = pending.Backend switch
-        {
-            ConfigurationBackend.Llama => llamaStatus.LoadedModels,
-            ConfigurationBackend.Vllm => pythonStatus.LoadedModels,
-            _ => []
-        };
-        return loadedModels.Any(model =>
-            model.Backend == pending.Backend &&
-            string.Equals(model.ModelPath, pending.ModelPath, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static string GetPendingLoadLog(
-        ConfigurationBackend backend,
-        ModelLoadStatus llamaStatus,
-        OpenVinoModelLoadStatus openVinoStatus,
-        ModelLoadStatus pythonStatus) => backend switch
-        {
-            ConfigurationBackend.Llama => llamaStatus.LoadLog,
-            ConfigurationBackend.OpenVino => openVinoStatus.LoadLog,
-            ConfigurationBackend.Vllm => pythonStatus.LoadLog,
-            _ => string.Empty
-        };
-
-    private static IEnumerable<LoadedModelStatus> CreateOpenVinoLoadedModels(OpenVinoModelLoadStatus status)
-    {
-        if (!status.IsModelLoaded || string.IsNullOrWhiteSpace(status.ModelPath))
-            return [];
-
-        var modelSize = File.Exists(status.ModelPath)
-            ? (ulong)new FileInfo(status.ModelPath).Length
-            : 0;
-        return [new LoadedModelStatus(
-            status.ModelPath,
-            ConfigurationBackend.OpenVino,
-            status.Device ?? "OpenVINO",
-            0,
-            0,
-            modelSize,
-            status.VramUsageMiB is double vramUsageMiB && !string.IsNullOrWhiteSpace(status.Device)
-                ? [new DeviceStatus(status.Device, "OpenVINO", 0, vramUsageMiB, "Intel", "OpenVINO", status.VramTotalMiB)]
-                : [],
-            null,
-            status.LoadLog,
-            IsModelLoaded: true)];
-    }
-
     private IBackendRuntime? TryResolveBackendRuntime(string variantId) =>
         string.IsNullOrWhiteSpace(variantId)
             ? null
-            : backendRuntimeResolver?.Runtimes.FirstOrDefault(runtime =>
+            : backendRuntimeResolver.Runtimes.FirstOrDefault(runtime =>
                 string.Equals(runtime.Descriptor.Id, variantId, StringComparison.OrdinalIgnoreCase));
 
-    private IBackendRuntime? TryResolveBackendRuntime(ConfigurationBackend family, string route) =>
-        backendRuntimeResolver?.Runtimes.FirstOrDefault(runtime =>
-            runtime.Descriptor.Family == family &&
-            string.Equals(runtime.Descriptor.Route, route, StringComparison.OrdinalIgnoreCase));
+    private static ModelLoadStatus EmptyStatus(string backend = "") =>
+        new(null, backend, 0, 0, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), false, []);
 
-    private sealed record PendingModel(string ModelPath, ConfigurationBackend Backend, string Runtime, string BackendVariantId);
+    private sealed record PendingModel(
+        string ModelPath,
+        ConfigurationBackend Backend,
+        string Runtime,
+        string BackendVariantId);
 
     private sealed class NoOpModelRuntimeStatusPublisher : IModelRuntimeStatusPublisher
     {

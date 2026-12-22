@@ -6,16 +6,16 @@ Esi.AI is distributed under the Apache License, Version 2.0. This license applie
 
 | Component | Location | License | Attribution and source |
 | --- | --- | --- | --- |
-| LLamaSharp | `origins/sidatacom/LLamaSharp` | MIT | Copyright (c) 2025 SciSharp STACK. The complete license is included in the component's `LICENSE` file. Source: https://github.com/SciSharp/LLamaSharp |
-| OpenVINO-CSharp-API | `origins/sidatacom/OpenVINO-CSharp-API` | Apache-2.0 | Copyright and license terms are included in the component's `LICENSE.txt` file. Source: https://github.com/guojin-yan/OpenVINO-CSharp-API |
-| dotLLM | `origins/sidatacom/dotLLM` | GPL-3.0 | Copyright and license terms are included in the component's `LICENSE` file. Source: https://github.com/sidatacom/dotLLM |
 | MS-Access-mcp | `origins/brickly26/MS-Access-mcp` | See upstream repository | Microsoft Access MCP server source and license terms are included in the component. Source: https://github.com/brickly26/MS-Access-mcp |
 
 ## Optional external engines
 
-The vLLM and SGLang integrations launch external Python processes and communicate with them through an OpenAI-compatible HTTP API. They are not copied into Esi.AI and remain subject to their respective project licenses and dependency licenses. Their source repositories are:
+The active llama.cpp, OpenVINO GenAI, vLLM, and Strata integrations orchestrate external inference-engine containers and communicate through OpenAI-compatible HTTP APIs. The engine implementations are not copied into Esi.AI; their images and dependencies remain subject to their respective project licenses:
 
+- llama.cpp: MIT — https://github.com/ggml-org/llama.cpp
+- OpenVINO Model Server: Apache-2.0 — https://github.com/openvinotoolkit/model_server
 - vLLM: https://github.com/vllm-project/vllm
+- Strata: https://github.com/Niko1221/Strata
 - SGLang: https://github.com/sgl-project/sglang
 
 ## NuGet packages

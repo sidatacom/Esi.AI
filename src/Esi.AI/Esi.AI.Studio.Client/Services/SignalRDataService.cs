@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 
 namespace Esi.AI.Studio.Client.Services;
 
-public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IModelDownloadEvents, IModelRuntimeEvents, IBackendRequirementEvents, IBackendRuntimeEvents, IApplicationSettingsEvents, IProviderTraceEvents, IInferenceLogEvents, IVulkanLogEvents, ITrainingRunEvents, IBenchmarkRunEvents, IAsyncDisposable
+public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IModelDownloadEvents, IModelRuntimeEvents, IBackendRequirementEvents, IApplicationSettingsEvents, IProviderTraceEvents, IInferenceLogEvents, IVulkanLogEvents, ITrainingRunEvents, IBenchmarkRunEvents, IAsyncDisposable
 {
     private readonly HubConnection connection;
     private readonly IClientStateStore stateStore;
@@ -22,10 +22,6 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
     public event Func<ModelLoadStatus, Task>? LoadedModel_Delete;
     public event Func<BackendRequirementState, Task>? BackendRequirement_Read;
     public event Func<BackendRequirementState, Task>? BackendRequirement_Update;
-    public event Func<IReadOnlyList<BackendRuntimeStatus>, Task>? BackendRuntime_Read;
-    public event Func<BackendRuntimeStatus, Task>? BackendRuntime_Create;
-    public event Func<BackendRuntimeStatus, Task>? BackendRuntime_Update;
-    public event Func<BackendRuntimeStatus, Task>? BackendRuntime_Delete;
     public event Func<ApplicationSettings, Task>? ApplicationSettings_Update;
     public event Func<ProviderTraceEntry, Task>? ProviderTrace_Create;
     public event Func<IReadOnlyList<InferenceLog>, Task>? InferenceLog_Read;
@@ -238,34 +234,6 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
             if (handler is not null)
                 await handler(state);
         });
-        connection.On<IReadOnlyList<BackendRuntimeStatus>>("BackendRuntime_Read", async statuses =>
-        {
-            stateStore.BackendRuntime_Read(statuses);
-            var handler = BackendRuntime_Read;
-            if (handler is not null)
-                await handler(statuses);
-        });
-        connection.On<BackendRuntimeStatus>("BackendRuntime_Create", async status =>
-        {
-            stateStore.BackendRuntime_Create(status);
-            var handler = BackendRuntime_Create;
-            if (handler is not null)
-                await handler(status);
-        });
-        connection.On<BackendRuntimeStatus>("BackendRuntime_Update", async status =>
-        {
-            stateStore.BackendRuntime_Update(status);
-            var handler = BackendRuntime_Update;
-            if (handler is not null)
-                await handler(status);
-        });
-        connection.On<BackendRuntimeStatus>("BackendRuntime_Delete", async status =>
-        {
-            stateStore.BackendRuntime_Delete(status);
-            var handler = BackendRuntime_Delete;
-            if (handler is not null)
-                await handler(status);
-        });
             connection.On<ApplicationSettings>("ApplicationSettings_Update", async settings =>
             {
                 var handler = ApplicationSettings_Update;
@@ -417,30 +385,6 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
         return settings;
     }
 
-    public async Task<BackendRuntimeOptions> BackendRuntimePackage_ReadAsync(CancellationToken cancellationToken = default)
-    {
-        await EnsureConnectedAsync(cancellationToken);
-        return await connection.InvokeAsync<BackendRuntimeOptions>("BackendRuntimePackage_Read", cancellationToken);
-    }
-
-    public async Task<BackendRuntimeOptions> BackendRuntimePackage_CreateAsync(BackendRuntimeOptions options, CancellationToken cancellationToken = default)
-    {
-        await EnsureConnectedAsync(cancellationToken);
-        return await connection.InvokeAsync<BackendRuntimeOptions>("BackendRuntimePackage_Create", options, cancellationToken);
-    }
-
-    public async Task<BackendRuntimeOptions> BackendRuntimePackage_UpdateAsync(BackendRuntimeOptions options, CancellationToken cancellationToken = default)
-    {
-        await EnsureConnectedAsync(cancellationToken);
-        return await connection.InvokeAsync<BackendRuntimeOptions>("BackendRuntimePackage_Update", options, cancellationToken);
-    }
-
-    public async Task BackendRuntimePackage_DeleteAsync(string packageId, CancellationToken cancellationToken = default)
-    {
-        await EnsureConnectedAsync(cancellationToken);
-        await connection.InvokeAsync("BackendRuntimePackage_Delete", packageId, cancellationToken);
-    }
-
     public async Task<IReadOnlyList<ProviderTraceEntry>> ProviderTrace_ReadAsync(CancellationToken cancellationToken = default)
     {
         await EnsureConnectedAsync(cancellationToken);
@@ -542,6 +486,14 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
         await connection.InvokeAsync("ModelConfiguration_SetDefault", id, cancellationToken);
     }
 
+    public async Task<ModelLoadStatus> LoadConfiguredModelAsync(
+        ApplicationModelLoadRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureConnectedAsync(cancellationToken);
+        return await connection.InvokeAsync<ModelLoadStatus>("ModelConfiguration_Load", request, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<BenchmarkRun>> BenchmarkRun_ReadAsync(CancellationToken cancellationToken = default)
     {
         await EnsureConnectedAsync(cancellationToken);
@@ -584,10 +536,16 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
         return await connection.InvokeAsync<ModelLoadStatus>("LoadModel", request, cancellationToken);
     }
 
-    public async Task<ModelLoadStatus> LoadPythonModelAsync(PythonInferenceLoadRequest request, CancellationToken cancellationToken = default)
+    public async Task<ModelLoadStatus> LoadBackendVariantAsync(string modelPath, string backendVariantId, CancellationToken cancellationToken = default)
     {
         await EnsureConnectedAsync(cancellationToken);
-        return await connection.InvokeAsync<ModelLoadStatus>("LoadPythonModel", request, cancellationToken);
+        return await connection.InvokeAsync<ModelLoadStatus>("LoadBackendVariant", modelPath, backendVariantId, cancellationToken);
+    }
+
+    public async Task<ModelLoadStatus> LoadVllmModelAsync(VllmLoadRequest request, CancellationToken cancellationToken = default)
+    {
+        await EnsureConnectedAsync(cancellationToken);
+        return await connection.InvokeAsync<ModelLoadStatus>("LoadVllmModel", request, cancellationToken);
     }
 
     public async Task<ModelLoadStatus> UnloadModelAsync(CancellationToken cancellationToken = default)
@@ -620,10 +578,10 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
         return await connection.InvokeAsync<OpenVinoSolveResultDto>("SolveOpenVinoDiagnostic", checkId, cancellationToken);
     }
 
-    public async Task<BackendPrerequisiteDiagnostics> GetBackendPrerequisitesAsync(ConfigurationBackend backend, string pythonExecutable = "python3", CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null)
+    public async Task<BackendPrerequisiteDiagnostics> GetBackendPrerequisitesAsync(ConfigurationBackend backend, CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null)
     {
         await EnsureConnectedAsync(cancellationToken);
-        return await connection.InvokeAsync<BackendPrerequisiteDiagnostics>("GetBackendPrerequisites", backend, pythonExecutable, devices, cancellationToken);
+        return await connection.InvokeAsync<BackendPrerequisiteDiagnostics>("GetBackendPrerequisites", backend, devices, cancellationToken);
     }
 
     public async Task<IReadOnlyList<BackendAcceleratorDevice>> BackendDevice_ReadAsync(string backendVariantId, CancellationToken cancellationToken = default)
@@ -690,36 +648,10 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
         return await connection.InvokeAsync<BackendRequirementState>("BackendRequirement_Update", cancellationToken);
     }
 
-    public async Task<BackendPrerequisiteSolveResult> PrepareBackendAsync(ConfigurationBackend backend, string pythonExecutable = "python3", CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null)
+    public async Task<BackendPrerequisiteSolveResult> PrepareBackendAsync(ConfigurationBackend backend, CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null)
     {
         await EnsureConnectedAsync(cancellationToken);
-        return await connection.InvokeAsync<BackendPrerequisiteSolveResult>("PrepareBackend", backend, pythonExecutable, devices, cancellationToken);
-    }
-
-    public async Task<IReadOnlyList<BackendRuntimeStatus>> BackendRuntime_ReadAsync(CancellationToken cancellationToken = default)
-    {
-        await EnsureConnectedAsync(cancellationToken);
-        var statuses = await connection.InvokeAsync<IReadOnlyList<BackendRuntimeStatus>>("BackendRuntime_Read", cancellationToken);
-        stateStore.BackendRuntime_Read(statuses);
-        return statuses;
-    }
-
-    public async Task<BackendRuntimeStatus> BackendRuntime_CreateAsync(BackendRuntimeInstallRequest request, CancellationToken cancellationToken = default)
-    {
-        await EnsureConnectedAsync(cancellationToken);
-        return await connection.InvokeAsync<BackendRuntimeStatus>("BackendRuntime_Create", request, cancellationToken);
-    }
-
-    public async Task<BackendRuntimeStatus> BackendRuntime_UpdateAsync(string packageId, CancellationToken cancellationToken = default)
-    {
-        await EnsureConnectedAsync(cancellationToken);
-        return await connection.InvokeAsync<BackendRuntimeStatus>("BackendRuntime_Update", packageId, cancellationToken);
-    }
-
-    public async Task BackendRuntime_DeleteAsync(string packageId, CancellationToken cancellationToken = default)
-    {
-        await EnsureConnectedAsync(cancellationToken);
-        await connection.InvokeAsync("BackendRuntime_Delete", packageId, cancellationToken);
+        return await connection.InvokeAsync<BackendPrerequisiteSolveResult>("PrepareBackend", backend, devices, cancellationToken);
     }
 
     public async Task<OpenVinoLoadResultDto> LoadModelAsync(OpenVinoLoadRequest request, CancellationToken cancellationToken = default)

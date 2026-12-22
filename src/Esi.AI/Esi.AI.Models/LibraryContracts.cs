@@ -44,9 +44,10 @@ public static class ModelBackendCompatibility
     /// <summary>Gets the default backends for a locally detected model format.</summary>
     public static IReadOnlyList<ConfigurationBackend> ForFormat(ReferenceModelFormat format) => format switch
     {
-        ReferenceModelFormat.Gguf => [ConfigurationBackend.Llama],
+        ReferenceModelFormat.Gguf => [ConfigurationBackend.Llama, ConfigurationBackend.Vllm],
         ReferenceModelFormat.OpenVinoIr => [ConfigurationBackend.OpenVino],
         ReferenceModelFormat.Transformers => [ConfigurationBackend.Vllm],
+        ReferenceModelFormat.Strata => [ConfigurationBackend.Strata],
         _ => []
     };
 
@@ -63,6 +64,13 @@ public static class ModelBackendCompatibility
             .ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
         var isGguf = library.Contains("gguf", StringComparison.Ordinal) || library.Contains("llama.cpp", StringComparison.Ordinal) || normalizedTags.Contains("gguf");
         var isOpenVino = library.Contains("openvino", StringComparison.Ordinal) || normalizedTags.Contains("openvino");
+        var isStrata = normalizedTags.Contains("strata");
+
+        if (isStrata)
+        {
+            values.Add(ConfigurationBackend.Strata);
+            return Enum.GetValues<ConfigurationBackend>().Where(values.Contains).ToArray();
+        }
 
         if (isGguf)
             values.Add(ConfigurationBackend.Llama);

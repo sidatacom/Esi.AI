@@ -67,7 +67,6 @@ public sealed class BackendSandboxBroker : IHostedService, IDisposable
     /// <summary>Runs prerequisite diagnostics without executing backend probes in the Studio process.</summary>
     public async Task<BackendPrerequisiteDiagnostics> DiagnoseRequirementsAsync(
         ConfigurationBackend backend,
-        string pythonExecutable,
         string applicationDirectory,
         IReadOnlyList<string>? devices,
         CancellationToken cancellationToken = default)
@@ -75,7 +74,6 @@ public sealed class BackendSandboxBroker : IHostedService, IDisposable
         var request = new BackendWorkerRequest(
             "diagnose-requirements",
             backend,
-            pythonExecutable,
             applicationDirectory,
             options.DiagnosticTimeoutSeconds,
             devices);
@@ -101,6 +99,8 @@ public sealed class BackendSandboxBroker : IHostedService, IDisposable
                 ? ConfigurationBackend.OpenVino
                 : backendVariantId.StartsWith("llama.", StringComparison.OrdinalIgnoreCase)
                     ? ConfigurationBackend.Llama
+                : string.Equals(backendVariantId, "strata.intel", StringComparison.OrdinalIgnoreCase)
+                    ? ConfigurationBackend.Strata
                     : throw new ArgumentException($"Backend variant '{backendVariantId}' is not supported.", nameof(backendVariantId));
         var response = await ExecuteAsync(new BackendWorkerRequest(
             "discover-devices",

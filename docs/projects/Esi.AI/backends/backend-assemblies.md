@@ -1,42 +1,53 @@
-# Backend Assemblies
+# Backend assembly architecture
 
-## Target Packages
-
-Each installable backend variant is a separate assembly and NuGet package:
-
-- `Esi.AI.Backend.Llama.Vulkan`
-- `Esi.AI.Backend.Llama.Cuda12`
-- `Esi.AI.Backend.Llama.Sycl`
-- `Esi.AI.Backend.OpenVino`
-- `Esi.AI.Backend.Vllm.Cuda12`
-- `Esi.AI.Backend.Vllm.Xpu`
-
-All six packages are implemented as standalone runtime projects and are referenced and registered by Studio.
-
-All packages implement `Esi.AI.Backend.Abstractions`. The abstraction owns runtime lifecycle, capability reporting, model status, and normalized chat generation. `Esi.AI.Models` owns transport-neutral requests and results. A backend package owns its engine integration, route-specific configuration, native/Python runtime assets, and package dependencies. The Studio host discovers/registers installed modules and coordinates them; it must not reference engine-specific runtime types.
-
-There is one backend-facing runtime interface, `IBackendRuntime`, for load/unload/status/capability and normalized chat generation. Chat and OpenAI-compatible WebAPI callers should converge on that same interface; backend packages must not introduce separate chat adapters and WebAPI adapters.
+Esi.AI uses one central inference runtime assembly, `Esi.AI.Backend`. It
+contains the backend modules and Docker/OpenAI adapters for llama.cpp,
+OpenVINO GenAI, vLLM CUDA/XPU, and Strata. The engine implementations and
+weights are supplied by their upstream container images; Esi.AI does not load
+LLamaSharp or OpenVINO C# native runtimes in-process.
 
 ```text
 Esi.AI.Studio
-  -> Esi.AI.Core (orchestration only)
+  -> Esi.AI.Core (runtime selection, lifecycle, status)
   -> Esi.AI.Backend.Abstractions
-  -> selected Esi.AI.Backend.* packages
+  -> Esi.AI.Backend (registered backend modules)
+      -> DockerContainerHost
+      -> DockerOpenAiBackendRuntime
+      -> engine-specific image and launch parameters
 
-Esi.AI.Backend.*
+Esi.AI.Backend
   -> Esi.AI.Backend.Abstractions
   -> Esi.AI.Models
-  -> its inference engine and route-specific assets
 ```
 
-Backend family (`Llama`, `Vllm`) and variant (`llama.vulkan`, `vllm.xpu`) are separate identifiers. A variant owns a descriptor and load configuration, while the shared family name remains available for persisted model compatibility.
+`IBackendRuntime` is the shared boundary for load, unload, status, image
+capability, and normalized chat generation. `DockerOpenAiBackendRuntime`
+owns container lifecycle and OpenAI-compatible readiness and SSE requests.
+Each engine module supplies only the image, model mounts, device access,
+environment, and engine arguments.
 
-## Current Migration State
+## Packaged variants
 
-The package-facing contract and module registration extension are implemented in `Esi.AI.Backend.Abstractions`, and the shared `GenerationResult` now lives in `Esi.AI.Models`. The abstractions package builds and packs without an inference-engine dependency.
+| Backend family | Variants |
+| --- | --- |
+| LLama | `llama.cuda12`, `llama.sycl`, `llama.vulkan` |
+| OpenVINO GenAI | `openvino` |
+| vLLM | `vllm.cuda12`, `vllm.xpu` |
+| Strata | `strata.intel` (selects Intel SYCL or NVIDIA CUDA from its profile) |
 
-Standalone runtime projects exist for LLama Vulkan/CUDA 12/SYCL, OpenVINO, and vLLM CUDA 12/XPU. Each provides an `IBackendRuntime` implementation and backend module. They depend on the backend abstractions and shared models, not on `Esi.AI.Core`.
+Studio registers these modules through `AddEsiAiBackendModules`. Persisted
+profiles retain their `BackendVariantId`; `ModelRuntime` resolves lifecycle
+and generation operations by that stable identifier. SignalR chat and the
+OpenAI-compatible WebAPI converge on `IBackendRuntime.GenerateAsync`.
 
-Studio registers all six packaged modules through `AddEsiAiBackendModules`. Persisted model profiles carry a stable `BackendVariantId`, `ModelRuntime` resolves packaged load/status/generation/unload/stop operations by that ID, and SignalR chat plus the OpenAI-compatible WebAPI both invoke the normalized `IBackendRuntime.GenerateAsync` contract. Core-owned CPU LLama, SGLang, and dotLLM continue using legacy adapters because no standalone modules for those variants exist yet. The renamed worker is `Esi.AI.Backend.Worker`; it remains a prerequisite/diagnostic process rather than a long-lived inference host.
+SGLang, dotLLM, and EsiLLM do not have active runtime modules. Legacy enum
+values are retained only to read old persisted data; they are not registered
+or offered as current inference backends.
 
-The remaining extraction work is to add standalone packages for LLama CPU, SGLang, and dotLLM, then remove their corresponding engine/server references and legacy adapters from Core. Studio/Core still retain compatibility references to engine libraries for these remaining implementations. Each removal needs focused load, capability, unload, generation, and shutdown coverage.
+## Validation boundary
+
+Unit and integration tests use a fake `IDockerContainerHost` and a fake
+OpenAI-compatible HTTP endpoint. This verifies parameter mapping, loopback
+binding, authentication, readiness, streamed responses, and cleanup without
+pulling multi-gigabyte images or model weights. A live inference run still
+requires the matching Docker image, model artifact, host driver, and accelerator.

@@ -14,18 +14,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.SemanticKernel.Connectors.OpenAI" Version="1.73.0" />
     <ProjectReference Include="..\Esi.AI.Studio.Client\Esi.AI.Studio.Client.csproj" />
     <ProjectReference Include="..\Esi.AI.Copilot\Esi.AI.Copilot.csproj" />
     <ProjectReference Include="..\Esi.AI.Studio.Contracts\Esi.AI.Studio.Contracts.csproj" Watch="false" />
     <ProjectReference Include="..\Esi.AI.Core\Esi.AI.Core.csproj" Watch="false" />
     <ProjectReference Include="..\Esi.AI.Models\Esi.AI.Models.csproj" Watch="false" />
     <ProjectReference Include="..\Esi.AI.PyTorch\Esi.AI.PyTorch.csproj" Watch="false" />
-    <ProjectReference Include="..\Esi.AI.Backend.Llama.Cuda12\Esi.AI.Backend.Llama.Cuda12.csproj" />
-    <ProjectReference Include="..\Esi.AI.Backend.Llama.Sycl\Esi.AI.Backend.Llama.Sycl.csproj" />
-    <ProjectReference Include="..\Esi.AI.Backend.Llama.Vulkan\Esi.AI.Backend.Llama.Vulkan.csproj" />
-    <ProjectReference Include="..\Esi.AI.Backend.OpenVino\Esi.AI.Backend.OpenVino.csproj" />
-    <ProjectReference Include="..\Esi.AI.Backend.Vllm.Cuda12\Esi.AI.Backend.Vllm.Cuda12.csproj" />
-    <ProjectReference Include="..\Esi.AI.Backend.Vllm.Xpu\Esi.AI.Backend.Vllm.Xpu.csproj" />
+    <ProjectReference Include="..\Esi.AI.Backend\Esi.AI.Backend.csproj" />
     <ProjectReference Include="..\Esi.AI.Backend.Worker\Esi.AI.Backend.Worker.csproj" />
     <ProjectReference Include="..\..\..\origins\sidatacom\WorkflowEngine.NET\Providers\OptimaJet.Workflow.SQLite\Source\OptimaJet.Workflow.SQLite.csproj" Watch="false" />
     <ProjectReference Include="..\..\..\origins\sidatacom\fluentui-blazor\src\Core\Microsoft.FluentUI.AspNetCore.Components.csproj" Watch="false" />
@@ -39,9 +35,6 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
     <PackageReference Include="YamlDotNet" Version="16.3.0" />
-    <!-- Use the locally built Ubuntu 26.04 runtime packages from NuGet.config. -->
-    <PackageReference Include="OpenVINO.runtime.ubuntu.26-x86_64" Version="2026.4.1" />
-    <PackageReference Include="JYPPX.OpenVINO.GenAI.runtime.ubuntu.26-x86_64" Version="2026.4.1" />
   </ItemGroup>
 
 </Project>

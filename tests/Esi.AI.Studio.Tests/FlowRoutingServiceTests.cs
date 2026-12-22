@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Esi.AI.Backend.Abstractions;
 using Esi.AI.Core.ModelLoading;
 using Esi.AI.Models;
 using Esi.AI.Studio.Data;
@@ -30,6 +31,14 @@ public sealed class FlowRoutingServiceTests
     public void SelectWorkflowName_TextRequest_SelectsChatRouter()
     {
         Assert.AreEqual("Chat request router", FlowRoutingService.SelectWorkflowName(false, false));
+    }
+
+    [TestMethod]
+    public void SelectWorkflowName_ExplicitWorkflow_UsesRequestedPublishedWorkflow()
+    {
+        Assert.AreEqual(
+            "Copilot workflow",
+            FlowRoutingService.SelectWorkflowName(false, false, " Copilot workflow "));
     }
 
     [TestMethod]
@@ -82,7 +91,7 @@ public sealed class FlowRoutingServiceTests
         await using (var db = await dbContextFactory.CreateDbContextAsync())
             await db.Database.EnsureCreatedAsync();
 
-        using var modelRuntime = new ModelRuntime();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
         var workflowRuntime = new RecordingOptimajetFlowRuntime();
         var dataService = new DataService(
             dbContextFactory,
@@ -112,6 +121,60 @@ public sealed class FlowRoutingServiceTests
     }
 
     [TestMethod]
+    public async Task FlowRouteAsync_OpenAiRequestWithExplicitWorkflow_UsesRequestedWorkflow()
+    {
+        var temporaryDirectory = Path.Combine(Path.GetTempPath(), $"esi-flow-route-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temporaryDirectory);
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite($"Data Source={Path.Combine(temporaryDirectory, "studio.db")}")
+            .Options;
+        var dbContextFactory = new TestDbContextFactory(options);
+        await using (var db = await dbContextFactory.CreateDbContextAsync())
+            await db.Database.EnsureCreatedAsync();
+
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
+        var workflowRuntime = new RecordingOptimajetFlowRuntime();
+        var dataService = new DataService(
+            dbContextFactory,
+            null!,
+            null!,
+            null!,
+            null!,
+            new OpenVinoDiagnosticsService(),
+            new OpenVinoDriverInstaller(),
+            modelRuntime,
+            optimajetFlowRuntime: workflowRuntime);
+
+        try
+        {
+            var now = DateTime.UtcNow;
+            await dataService.FlowDefinition_CreateAsync(new FlowDefinition(
+                Guid.Empty,
+                "Copilot workflow",
+                1,
+                true,
+                "{\"nodes\":[{\"name\":\"Backend route\",\"detail\":\"Loaded local model\",\"kind\":\"backend\"}]}",
+                now,
+                now));
+
+            var result = await dataService.FlowRouteAsync(new OpenAiChatRequest(
+                "current-model",
+                [new OpenAiChatMessage("user", "Hello")])
+            {
+                EsiWorkflow = "Copilot workflow"
+            });
+
+            Assert.AreEqual("Copilot workflow", workflowRuntime.WorkflowName);
+            Assert.AreEqual("Loaded local model", workflowRuntime.RouteTarget);
+            Assert.AreEqual("current-model", result.ModelIdentifier);
+        }
+        finally
+        {
+            Directory.Delete(temporaryDirectory, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task FlowRouteAsync_UnpublishedWorkflow_RepublishesDefaultAndRoutes()
     {
         var temporaryDirectory = Path.Combine(Path.GetTempPath(), $"esi-flow-route-{Guid.NewGuid():N}");
@@ -123,7 +186,7 @@ public sealed class FlowRoutingServiceTests
         await using (var db = await dbContextFactory.CreateDbContextAsync())
             await db.Database.EnsureCreatedAsync();
 
-        using var modelRuntime = new ModelRuntime();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
         var workflowRuntime = new RecordingOptimajetFlowRuntime();
         var dataService = new DataService(
             dbContextFactory,
@@ -171,7 +234,7 @@ public sealed class FlowRoutingServiceTests
         await using (var db = await dbContextFactory.CreateDbContextAsync())
             await db.Database.EnsureCreatedAsync();
 
-        using var modelRuntime = new ModelRuntime();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
         var workflowRuntime = new RecordingOptimajetFlowRuntime();
         var dataService = new DataService(
             dbContextFactory,
@@ -214,7 +277,7 @@ public sealed class FlowRoutingServiceTests
         await using (var db = await dbContextFactory.CreateDbContextAsync())
             await db.Database.EnsureCreatedAsync();
 
-        using var modelRuntime = new ModelRuntime();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
         var dataService = new DataService(
             dbContextFactory,
             null!,
@@ -262,7 +325,7 @@ public sealed class FlowRoutingServiceTests
         await using (var db = await dbContextFactory.CreateDbContextAsync())
             await db.Database.EnsureCreatedAsync();
 
-        using var modelRuntime = new ModelRuntime();
+        using var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([]));
         var workflowRuntime = new RecordingOptimajetFlowRuntime();
         var dataService = new DataService(
             dbContextFactory,

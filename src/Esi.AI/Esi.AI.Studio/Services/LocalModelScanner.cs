@@ -1,4 +1,5 @@
 using Esi.AI.Models;
+using System.Text.RegularExpressions;
 using YamlDotNet.RepresentationModel;
 
 namespace Esi.AI.Studio.Services;
@@ -38,14 +39,52 @@ public sealed class LocalModelScanner : ILocalModelScanner
             if (!Directory.Exists(directory))
                 continue;
 
+            var splitGgufGroups = new Dictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in Directory.EnumerateFiles(directory, "*.gguf", SearchOption.AllDirectories))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var file = new FileInfo(path);
-                if (file.Name.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase))
+                if (file.Name.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase)
+                    || file.Name.Contains("-PLE-", StringComparison.OrdinalIgnoreCase)
+                    || file.Name.Contains("_PLE_", StringComparison.OrdinalIgnoreCase))
                     continue;
-                if (!referencedFiles.Contains(file.FullName))
+                var splitMatch = Regex.Match(file.Name, @"^(?<base>.+)-\d{5}-of-\d{5}\.gguf$", RegexOptions.IgnoreCase);
+                if (splitMatch.Success)
+                {
+                    var groupKey = Path.Combine(file.DirectoryName!, splitMatch.Groups["base"].Value);
+                    if (!splitGgufGroups.TryGetValue(groupKey, out var group))
+                    {
+                        group = [];
+                        splitGgufGroups.Add(groupKey, group);
+                    }
+                    group.Add(file);
+                }
+                else if (!referencedFiles.Contains(file.FullName))
+                {
                     models.TryAdd(file.FullName, new LocalModelInfo(file.Name, file.FullName, file.Length, file.LastWriteTimeUtc));
+                }
+            }
+
+            foreach (var (groupKey, files) in splitGgufGroups)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var orderedFiles = files
+                    .OrderBy(file => Regex.Match(file.Name, @"-(\d{5})-of-\d{5}\.gguf$", RegexOptions.IgnoreCase).Groups[1].Value)
+                    .ToList();
+                var firstFile = orderedFiles.First();
+                var baseName = Regex.Match(firstFile.Name, @"^(?<base>.+)-\d{5}-of-\d{5}\.gguf$", RegexOptions.IgnoreCase).Groups["base"].Value;
+                var totalSize = orderedFiles.Sum(file => file.Length);
+                var lastWriteTime = orderedFiles.Max(file => file.LastWriteTimeUtc);
+                if (!referencedFiles.Contains(firstFile.FullName))
+                    models.TryAdd(firstFile.FullName, new LocalModelInfo($"{baseName}.gguf", firstFile.FullName, totalSize, lastWriteTime));
+            }
+
+            foreach (var path in Directory.EnumerateFiles(directory, "*.strata", SearchOption.AllDirectories))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var file = new FileInfo(path);
+                if (!referencedFiles.Contains(file.FullName))
+                    models.TryAdd(file.FullName, new LocalModelInfo(file.Name, file.FullName, file.Length, file.LastWriteTimeUtc, ReferenceModelFormat.Strata));
             }
 
             foreach (var model in ScanOpenVinoModels(directory, cancellationToken))

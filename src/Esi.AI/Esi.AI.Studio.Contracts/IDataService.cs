@@ -34,10 +34,6 @@ public interface IDataService
     Task<ApplicationSettings> ApplicationSettings_ReadAsync(CancellationToken cancellationToken = default);
 
     Task<ApplicationSettings> ApplicationSettings_UpdateAsync(ApplicationSettings settings, CancellationToken cancellationToken = default);
-    Task<BackendRuntimeOptions> BackendRuntimePackage_ReadAsync(CancellationToken cancellationToken = default);
-    Task<BackendRuntimeOptions> BackendRuntimePackage_CreateAsync(BackendRuntimeOptions options, CancellationToken cancellationToken = default);
-    Task<BackendRuntimeOptions> BackendRuntimePackage_UpdateAsync(BackendRuntimeOptions options, CancellationToken cancellationToken = default);
-    Task BackendRuntimePackage_DeleteAsync(string packageId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ProviderTraceEntry>> ProviderTrace_ReadAsync(CancellationToken cancellationToken = default);
 
@@ -127,7 +123,9 @@ public interface IDataService
     Task VulkanLog_DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<ModelLoadStatus> LoadModelAsync(LoadModelRequest request, CancellationToken cancellationToken = default);
-    Task<ModelLoadStatus> LoadPythonModelAsync(PythonInferenceLoadRequest request, CancellationToken cancellationToken = default);
+    Task<ModelLoadStatus> LoadBackendVariantAsync(string modelPath, string backendVariantId, CancellationToken cancellationToken = default);
+    Task<ModelLoadStatus> LoadConfiguredModelAsync(ApplicationModelLoadRequest request, CancellationToken cancellationToken = default);
+    Task<ModelLoadStatus> LoadVllmModelAsync(VllmLoadRequest request, CancellationToken cancellationToken = default);
 
     Task<ModelLoadStatus> UnloadModelAsync(CancellationToken cancellationToken = default);
 
@@ -143,17 +141,13 @@ public interface IDataService
 
     Task<OpenVinoDiagnosticsDto> GetDiagnosticsAsync(CancellationToken cancellationToken = default);
     Task<OpenVinoSolveResultDto> SolveDiagnosticAsync(string checkId, CancellationToken cancellationToken = default);
-    Task<BackendPrerequisiteDiagnostics> GetBackendPrerequisitesAsync(ConfigurationBackend backend, string pythonExecutable = "python3", CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null);
+    Task<BackendPrerequisiteDiagnostics> GetBackendPrerequisitesAsync(ConfigurationBackend backend, CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null);
     Task<BackendRequirementState> BackendRequirement_ReadAsync(CancellationToken cancellationToken = default);
 
     Task BackendRequirement_InitializeAsync(CancellationToken cancellationToken = default);
 
     Task<BackendRequirementState> BackendRequirement_UpdateAsync(CancellationToken cancellationToken = default);
-    Task<BackendPrerequisiteSolveResult> PrepareBackendAsync(ConfigurationBackend backend, string pythonExecutable = "python3", CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null);
-    Task<IReadOnlyList<BackendRuntimeStatus>> BackendRuntime_ReadAsync(CancellationToken cancellationToken = default);
-    Task<BackendRuntimeStatus> BackendRuntime_CreateAsync(BackendRuntimeInstallRequest request, CancellationToken cancellationToken = default);
-    Task<BackendRuntimeStatus> BackendRuntime_UpdateAsync(string packageId, CancellationToken cancellationToken = default);
-    Task BackendRuntime_DeleteAsync(string packageId, CancellationToken cancellationToken = default);
+    Task<BackendPrerequisiteSolveResult> PrepareBackendAsync(ConfigurationBackend backend, CancellationToken cancellationToken = default, IReadOnlyList<string>? devices = null);
     Task<OpenVinoLoadResultDto> LoadModelAsync(OpenVinoLoadRequest request, CancellationToken cancellationToken = default);
     Task CancelOpenVinoLoadAsync();
     Task<OpenVinoModelStatusDto> GetOpenVinoModelStatusAsync(CancellationToken cancellationToken = default);

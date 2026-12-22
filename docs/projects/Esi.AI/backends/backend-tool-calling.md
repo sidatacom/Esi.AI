@@ -9,24 +9,17 @@ prompt.
 | Backend | Tool definitions | Tool-choice handling | Output handling |
 | --- | --- | --- | --- |
 | OpenVINO | `ChatHistory.SetTools` | `none` removes the native tool context; a specific function narrows the tool list | OpenVINO response is parsed into OpenAI tool calls |
-| vLLM | Hugging Face tokenizer template receives `tools` and `tool_choice` where supported | The direct `AsyncLLMEngine` path rejects active structured tools; `none` remains text-only | No silent text-to-tool conversion; use the SGLang/OpenAI-compatible path or another backend with a native parser |
-| SGLang | OpenAI-compatible backend receives structured `tools` and `tool_choice` | Passed unchanged to SGLang | `message.tool_calls` is returned over the Python gRPC contract |
-| dotLLM | dotLLM Jinja chat template receives native `ToolDefinition` values | `required` and specific functions use dotLLM constrained JSON schemas; `none` removes tools | dotLLM model-specific parser returns structured calls |
-| LLamaSharp | Not available in the current LLamaSharp chat API | Structured tool requests are rejected explicitly | No silent prompt flattening |
-
-The Python bridge mirrors the contract in
-`src/Esi.AI/Esi.AI.Models/Grpc/vllm_inference.proto`. Tool definitions are
-carried in `GenerateRequest.tools`, the raw `tool_choice` value in
-`GenerateRequest.tool_choice_json`, and parsed calls in
-`GenerateResponse.tool_calls_json`.
+| vLLM | OpenAI-compatible container receives `tools` and `tool_choice`; the configured `tool_call_parser` must match the model | `--enable-auto-tool-choice` and the selected parser are applied at container startup | Structured `tool_calls` are returned in SSE deltas |
+| Strata | OpenAI-compatible container receives `tools` and `tool_choice` | Upstream Strata handles its model-native tool format | Structured `tool_calls` are returned in SSE deltas |
+| SGLang / dotLLM | Deferred; no active Studio runtime is registered | Not available in the current runtime gallery | Legacy persisted values are rejected rather than sent to an inactive engine |
+| llama.cpp | OpenAI-compatible container receives `tools` and `tool_choice` | Depends on the model's supported tool template | Structured calls are preserved by the shared SSE adapter |
 
 ## Request lifecycle
 
 1. The OpenAI-compatible controller validates and preserves the incoming
    messages, images, tools, and `tool_choice`.
 2. The selected adapter maps those values to the runtime's native interface.
-3. The runtime applies the model's tokenizer/Jinja template, or its native
-   equivalent such as OpenVINO GenAI or dotLLM.
+3. The selected engine applies its model-native chat template or parser.
 4. The runtime parser returns structured calls. The controller emits them as
    `assistant.tool_calls` with `finish_reason: "tool_calls"`.
 

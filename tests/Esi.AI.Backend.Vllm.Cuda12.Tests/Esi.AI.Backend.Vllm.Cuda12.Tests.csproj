@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/Esi.AI/Esi.AI.Backend.Vllm.Cuda12/Esi.AI.Backend.Vllm.Cuda12.csproj" />
+    <ProjectReference Include="../../src/Esi.AI/Esi.AI.Backend/Esi.AI.Backend.csproj" />
   </ItemGroup>
 
   <ItemGroup>

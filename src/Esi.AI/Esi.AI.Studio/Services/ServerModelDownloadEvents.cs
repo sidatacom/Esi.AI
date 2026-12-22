@@ -3,7 +3,7 @@ using Esi.AI.Studio.Contracts;
 
 namespace Esi.AI.Studio.Services;
 
-internal sealed class ServerModelDownloadEvents : IModelDownloadEvents, IModelRuntimeEvents, IBackendRequirementEvents, IBackendRuntimeEvents, IApplicationSettingsEvents, IVulkanLogEvents, ITrainingRunEvents, IBenchmarkRunEvents
+internal sealed class ServerModelDownloadEvents : IModelDownloadEvents, IModelRuntimeEvents, IBackendRequirementEvents, IApplicationSettingsEvents, IVulkanLogEvents, ITrainingRunEvents, IBenchmarkRunEvents
 {
     public event Func<IReadOnlyList<ModelDownloadUpdate>, Task>? ModelDownload_Read
     {
@@ -60,30 +60,6 @@ internal sealed class ServerModelDownloadEvents : IModelDownloadEvents, IModelRu
     }
 
     public event Func<BackendRequirementState, Task>? BackendRequirement_Update
-    {
-        add { }
-        remove { }
-    }
-
-    public event Func<IReadOnlyList<BackendRuntimeStatus>, Task>? BackendRuntime_Read
-    {
-        add { }
-        remove { }
-    }
-
-    public event Func<BackendRuntimeStatus, Task>? BackendRuntime_Create
-    {
-        add { }
-        remove { }
-    }
-
-    public event Func<BackendRuntimeStatus, Task>? BackendRuntime_Update
-    {
-        add { }
-        remove { }
-    }
-
-    public event Func<BackendRuntimeStatus, Task>? BackendRuntime_Delete
     {
         add { }
         remove { }

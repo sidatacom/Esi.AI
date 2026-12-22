@@ -1,19 +1,33 @@
 # Esi.AI
 
-Esi.AI is a local-first C# AI workspace for VS Code and GitHub Copilot. It combines Esi.AI Studio, native model runtimes, OpenAI-compatible APIs, SignalR application services, and MCP tooling in one development environment.
+Esi.AI is a local-first C# AI workspace for VS Code and GitHub Copilot. It combines Esi.AI Studio, a central backend assembly, OpenAI-compatible inference APIs, SignalR application services, and MCP tooling in one development environment.
 
 Esi.AI is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE). Third-party components retain their original licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Support the hardware test lab
+
+Esi.AI is building an open, local-first C# AI workspace for VS Code and GitHub Copilot. Development now runs successfully on an Intel system with 32 GB RAM and an Intel Arc Pro B70, including measured local-inference benchmarks.
+
+The next phase requires independent compatibility and performance testing across NVIDIA and AMD hardware. The public hardware goal is **EUR 50,000** for:
+
+- NVIDIA and AMD accelerator comparisons comparable in scope to the Intel Arc Pro B70;
+- dual-GPU workstation platforms for each accelerator family;
+- NVIDIA Spark and AMD Halo class systems, when available and suitable for the test matrix;
+- workstation components, storage, cooling, networking, taxes, and shipping needed to keep the systems operational.
+
+Every purchase and milestone will be documented through public invoices or receipts where permitted, benchmark reports, and reproducible test notes. Funding will not create closed features or restrict community access: Esi.AI remains licensed under Apache-2.0.
+
+Support the project through [GitHub Sponsors](https://github.com/sponsors/sidatacom).
 
 ## What is included
 
 - **Esi.AI Studio**: .NET 10 Blazor Web App with Interactive Auto, GPU/backend discovery, model loading, device routing, OpenAI-compatible endpoints, OpenAPI, Swagger, and SignalR.
 - **VS Code integration**: The Esi.AI Studio language-model provider and the DebugMCP/Terminal MCP tooling live under [`src/vscode`](src/vscode).
-- **Native and Python backends**: LLamaSharp/GGUF, OpenVINO, dotLLM, vLLM, and SGLang are available through the Studio backend surface.
-- **Local orchestration**: LiteLLM and LocalAI sources are kept under [`origins`](origins) for local provider and inference workflows.
+- **Inference backends**: llama.cpp/GGUF, OpenVINO GenAI, vLLM, and Strata are available through the Studio backend surface. SGLang remains deferred.
 
 ## Esi.AI Studio
 
-The Studio backend page brings together model configuration, GPU routing, backend compatibility, and runtime diagnostics. The current setup exposes CUDA, Vulkan, SYCL, OpenVINO, vLLM, SGLang, and dotLLM routes where the required drivers and runtimes are available.
+The Studio backend page brings together model configuration, GPU routing, backend compatibility, and runtime diagnostics. The current setup exposes CUDA, Vulkan, SYCL, OpenVINO GenAI, vLLM, and Strata routes where the required drivers and runtimes are available.
 
 <p align="center">
 	<img src="docs/projects/Esi.AI/assets/images/esi-ai-studio-backends.png" alt="Current Esi.AI Studio backend overview with runtime status, model catalog, and device routing" width="960" />
@@ -32,19 +46,18 @@ The Studio backend page brings together model configuration, GPU routing, backen
 - [Reference models and native load/generate checks](docs/projects/Esi.AI/models/reference-models.md)
 - [Backend runtime gallery](docs/projects/Esi.AI/backends/backend-runtime-gallery.md)
 - [OpenVINO GenAI and GGUF notes](docs/projects/Esi.AI/backends/openvino-genai-gguf.md)
-- [vLLM gRPC and Python runtime setup](docs/projects/Esi.AI/backends/vllm-grpc.md)
+- [vLLM Docker runtime](docs/projects/Esi.AI/backends/vllm-docker.md)
 - [Esi.AI Studio debugging and Hot Reload](docs/projects/Esi.AI/development/studio-development.md)
 - [Third-party notices and license boundaries](THIRD-PARTY-NOTICES.md)
 
 ## Repository structure
 
-- `src/Esi.AI/`: Esi.AI Studio, shared models and contracts, native runtime integrations, and tests.
+- `src/Esi.AI/`: Esi.AI Studio, shared models and contracts, central backend orchestration, and tests.
 - `src/vscode/vscode-esi-ai-studio/`: VS Code language-model provider for Esi.AI Studio.
 - `src/vscode/vscode-esi-mcp/`: VS Code extension and MCP server components for debugging, terminal control, and the Microsoft Access wrapper.
-- `origins/litellm/`: LiteLLM source submodule.
-- `origins/localai/`: LocalAI source submodule.
 - `origins/brickly26/MS-Access-mcp/`: Microsoft Access MCP server source submodule wrapped by EsiMCP.
-- `origins/sidatacom/`: Local forks of LLamaSharp, OpenVINO-CSharp-API, dotLLM, and Fluent UI Blazor.
+- `origins/sidatacom/fluentui-blazor/`: Fluent UI Blazor source used by the Studio client.
+- `origins/sidatacom/WorkflowEngine.NET/`: WorkflowEngine.NET SQLite provider used by Studio.
 
 ## Referenced projects and greetings
 
@@ -54,16 +67,13 @@ A warm hello and sincere thanks to every project that makes this workspace possi
 | --- | --- | --- |
 | [sidatacom/Esi.AI](https://github.com/sidatacom/Esi.AI) | Upstream project and public home of this workspace. | [GitHub repository](https://github.com/sidatacom/Esi.AI) |
 | [Microsoft Fluent UI Blazor](https://github.com/microsoft/fluentui-blazor) | Blazor UI components and charts used by Esi.AI Studio. | Local fork: [`origins/sidatacom/fluentui-blazor`](origins/sidatacom/fluentui-blazor) |
-| [SciSharp/LLamaSharp](https://github.com/SciSharp/LLamaSharp) | .NET access to llama.cpp-compatible GGUF inference. | Local fork: [`origins/sidatacom/LLamaSharp`](origins/sidatacom/LLamaSharp) |
-| [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | Underlying native ecosystem and GGUF runtime lineage for the LLamaSharp backend. | External upstream project |
-| [guojin-yan/OpenVINO-CSharp-API](https://github.com/guojin-yan/OpenVINO-CSharp-API) | C# OpenVINO integration used by the native OpenVINO backend. | Local fork: [`origins/sidatacom/OpenVINO-CSharp-API`](origins/sidatacom/OpenVINO-CSharp-API) |
-| [kkokosa/dotLLM](https://github.com/kkokosa/dotLLM) | .NET GGUF runtime path for the dotLLM backend. | Local fork: [`origins/sidatacom/dotLLM`](origins/sidatacom/dotLLM) |
-| [elsa-workflows/elsa-core](https://github.com/elsa-workflows/elsa-core) | MIT-licensed .NET workflow engine used for flow routing. | Local fork: [`origins/sidatacom/elsa-core`](origins/sidatacom/elsa-core) |
-| [elsa-workflows/elsa-studio](https://github.com/elsa-workflows/elsa-studio) | MIT-licensed Blazor workflow designer and studio modules. | Local fork: [`origins/sidatacom/elsa-studio`](origins/sidatacom/elsa-studio) |
-| [BerriAI/litellm](https://github.com/BerriAI/litellm) | Embedded provider routing and unified model API source. | [`origins/litellm`](origins/litellm) |
-| [mudler/LocalAI](https://github.com/mudler/LocalAI) | Embedded local inference and provider integration source. | [`origins/localai`](origins/localai) |
-| [vLLM](https://github.com/vllm-project/vllm) | External Python inference engine reached through the local bridge. | External runtime boundary |
-| [SGLang](https://github.com/sgl-project/sglang) | External Python inference engine reached through the local bridge. | External runtime boundary |
+| [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | OpenAI-compatible GGUF inference server used by the LLama container backend. | External upstream project and container image |
+| [OpenVINO Model Server](https://github.com/openvinotoolkit/model_server) | OpenAI-compatible OpenVINO GenAI inference server used by the OpenVINO container backend. | External upstream project and container image |
+| [elsa-workflows/elsa-core](https://github.com/elsa-workflows/elsa-core) | MIT-licensed .NET workflow engine used for flow routing. | NuGet packages referenced by Esi.AI.Workflow |
+| [elsa-workflows/elsa-studio](https://github.com/elsa-workflows/elsa-studio) | MIT-licensed Blazor workflow designer and studio modules. | NuGet packages referenced by Esi.AI.Workflow |
+| [vLLM](https://github.com/vllm-project/vllm) | OpenAI-compatible inference engine orchestrated in Docker. | Official CUDA and Intel XPU images |
+| [Niko1221/Strata](https://github.com/Niko1221/Strata) | OpenAI-compatible inference engine orchestrated in Docker. | Pinned upstream CUDA 12 and SYCL images |
+| [SGLang](https://github.com/sgl-project/sglang) | Deferred backend family; no active Studio runtime is registered. | External project reference |
 
 The original licenses and attribution requirements remain with these projects and their dependencies. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) before redistributing a build.
 

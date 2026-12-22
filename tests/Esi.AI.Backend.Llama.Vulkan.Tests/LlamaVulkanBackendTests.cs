@@ -1,6 +1,7 @@
+using System.Text;
 using System.Text.Json;
+using Esi.AI.Backend;
 using Esi.AI.Backend.Abstractions;
-using Esi.AI.Backend.Llama.Vulkan;
 using Esi.AI.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -13,22 +14,22 @@ public sealed class LlamaVulkanBackendTests
     [TestMethod]
     public void Descriptor_WhenModuleIsCreated_UsesStableVulkanIdentity()
     {
-        var module = new LlamaVulkanBackendModule();
+        var module = new LlamaVulkanDockerBackendModule();
 
         Assert.AreEqual("llama.vulkan", module.Descriptor.Id);
         Assert.AreEqual("Vulkan", module.Descriptor.Route);
     }
 
     [TestMethod]
-    public void AddServices_WhenModuleIsRegistered_ProvidesUnifiedBackendRuntime()
+    public void AddServices_WhenModuleIsRegistered_ProvidesContainerRuntime()
     {
         var services = new ServiceCollection();
-        new LlamaVulkanBackendModule().AddServices(services);
+        new LlamaVulkanDockerBackendModule().AddServices(services);
         using var provider = services.BuildServiceProvider();
 
         var runtime = provider.GetRequiredService<IBackendRuntime>();
 
-        Assert.IsInstanceOfType<LlamaVulkanRuntime>(runtime);
+        Assert.IsInstanceOfType<LlamaVulkanDockerRuntime>(runtime);
         Assert.AreEqual("llama.vulkan", runtime.Descriptor.Id);
     }
 
@@ -36,8 +37,8 @@ public sealed class LlamaVulkanBackendTests
     public void AddBackendModule_WhenMultipleModulesAreRegistered_ResolvesEachVariant()
     {
         var services = new ServiceCollection();
-        services.AddBackendModule(new LlamaVulkanBackendModule());
-        services.AddSingleton<IBackendRuntime>(new TestBackendRuntime("llama.cuda12"));
+        services.AddBackendModule(new LlamaVulkanDockerBackendModule());
+        services.AddBackendModule(new LlamaCuda12DockerBackendModule());
         using var provider = services.BuildServiceProvider();
 
         var resolver = provider.GetRequiredService<IBackendRuntimeResolver>();
@@ -45,121 +46,197 @@ public sealed class LlamaVulkanBackendTests
         Assert.AreEqual(2, resolver.Runtimes.Count);
         Assert.AreEqual("llama.vulkan", resolver.Resolve("llama.vulkan").Descriptor.Id);
         Assert.AreEqual("llama.cuda12", resolver.Resolve("llama.cuda12").Descriptor.Id);
-        Assert.AreEqual("llama.vulkan", resolver.Resolve(Esi.AI.Models.ConfigurationBackend.Llama, "Vulkan").Descriptor.Id);
+        Assert.AreEqual("llama.vulkan", resolver.Resolve(ConfigurationBackend.Llama, "Vulkan").Descriptor.Id);
     }
 
-    private sealed class TestBackendRuntime(string variantId) : IBackendRuntime
+    [TestMethod]
+    public async Task LoadAsync_WhenOpenVinoCpuRouteIsRequested_RejectsBeforeStartingContainer()
     {
-        public BackendVariantDescriptor Descriptor { get; } = new(
-            variantId,
-            Esi.AI.Models.ConfigurationBackend.Llama,
-            variantId,
-            variantId,
-            variantId);
+        var modelPath = Path.Combine(Path.GetTempPath(), $"esi-ai-openvino-{Guid.NewGuid():N}.gguf");
+        await File.WriteAllBytesAsync(modelPath, [1]);
+        var host = new FakeDockerContainerHost();
+        using var runtime = new OpenVinoDockerRuntime(host);
+        using var configuration = JsonSerializer.SerializeToDocument(new OpenVinoLoadRequest(modelPath, "CPU"));
 
-        public Esi.AI.Models.ModelLoadStatus GetStatus() => throw new NotSupportedException();
-
-        public bool SupportsImageInput(string? modelPath) => false;
-
-        public Task LoadAsync(BackendLoadRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task UnloadAsync(string modelPath, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task StopAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<Esi.AI.Models.GenerationResult> GenerateAsync(
-            Esi.AI.Models.OpenAiBackendChatRequest request,
-            Func<string, Task>? onToken = null,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public void Dispose()
+        try
         {
+            var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+                runtime.LoadAsync(new BackendLoadRequest(modelPath, "openvino", configuration.RootElement)));
+
+            StringAssert.Contains(exception.Message, "GPU, MULTI:GPU, or NPU");
+            Assert.IsNull(host.StartedRequest);
+        }
+        finally
+        {
+            File.Delete(modelPath);
         }
     }
 
     [TestMethod]
-    public async Task LoadAsync_WhenVariantDoesNotMatch_RejectsBeforeNativeInitialization()
+    public void BuildRunArguments_WhenModelMountIsConfigured_BindsThePublishedPortToLoopback()
     {
-        using var runtime = new LlamaVulkanRuntime();
-        using var configuration = JsonDocument.Parse("{}");
-        var request = new BackendLoadRequest("missing.gguf", "llama.cuda12", configuration.RootElement);
+        var request = new DockerContainerRequest(
+            "esi-ai-test",
+            "engine/image:tag",
+            8123,
+            8080,
+            ["--model", "/models/model with spaces.gguf", ";not-a-shell-command"],
+            [new DockerVolumeMount(Path.GetTempPath(), "/models")]);
 
-        var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => runtime.LoadAsync(request));
+        var arguments = DockerContainerHost.BuildRunArguments(request);
 
-        Assert.Contains("llama.vulkan", exception.Message);
+        CollectionAssert.Contains(arguments.ToArray(), "127.0.0.1:8123:8080");
+        CollectionAssert.Contains(arguments.ToArray(), "/models/model with spaces.gguf");
+        CollectionAssert.Contains(arguments.ToArray(), ";not-a-shell-command");
+        Assert.IsFalse(arguments.Contains("--privileged"));
     }
 
     [TestMethod]
-    public async Task LoadAsync_WhenModelPathIsEmpty_RejectsBeforeNativeInitialization()
+    public void BuildRunArguments_WhenEngineRequiresSharedResources_AddsStructuredDockerOptions()
     {
-        using var runtime = new LlamaVulkanRuntime();
-        using var configuration = JsonDocument.Parse("{}");
-        var request = new BackendLoadRequest(" ", "llama.vulkan", configuration.RootElement);
+        var request = new DockerContainerRequest(
+            "esi-ai-vllm-xpu",
+            "engine/image:tag",
+            8123,
+            8000,
+            ["--model", "/models/model"],
+            IpcMode: "host",
+            SharedMemorySize: "2g",
+            MemlockUnlimited: true,
+            Privileged: true,
+            StopTimeoutSeconds: 120);
 
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => runtime.LoadAsync(request));
+        var arguments = DockerContainerHost.BuildRunArguments(request);
+
+        CollectionAssert.Contains(arguments.ToArray(), "host");
+        CollectionAssert.Contains(arguments.ToArray(), "2g");
+        CollectionAssert.Contains(arguments.ToArray(), "memlock=-1:-1");
+        CollectionAssert.Contains(arguments.ToArray(), "--privileged");
+        CollectionAssert.Contains(arguments.ToArray(), "120");
     }
 
     [TestMethod]
-    public void GetStatus_BeforeDiscoverDevices_DoesNotAccessNativeDevices()
+    public async Task LoadGenerateAndStop_WhenOpenAiContainerIsReady_StreamsResponseAndStopsContainer()
     {
-        using var runtime = new LlamaVulkanRuntime();
-
-        var status = runtime.GetStatus();
-
-        Assert.IsEmpty(status.Devices);
-    }
-
-    [TestMethod]
-    [TestCategory("LlamaVulkan.Integration")]
-    public async Task GenerateAsync_WithConfiguredVulkanModel_ReturnsAndStreamsText()
-    {
-        var modelPath = Environment.GetEnvironmentVariable("ESI_LLAMA_VULKAN_MODEL_PATH");
-        if (string.IsNullOrWhiteSpace(modelPath))
-        {
-            Assert.Inconclusive("Set ESI_LLAMA_VULKAN_MODEL_PATH to run the native Vulkan runtime test.");
-            return;
-        }
-
-        var device = Environment.GetEnvironmentVariable("ESI_LLAMA_VULKAN_DEVICE") ?? "Vulkan2";
-        using var runtime = new LlamaVulkanRuntime();
+        var modelPath = Path.Combine(Path.GetTempPath(), $"esi-ai-{Guid.NewGuid():N}.gguf");
+        await File.WriteAllBytesAsync(modelPath, [1]);
+        var host = new FakeDockerContainerHost();
+        using var client = new HttpClient(new FakeOpenAiHandler(Path.GetFileNameWithoutExtension(modelPath)));
+        using var runtime = new LlamaCuda12DockerRuntime(host, client);
         using var configuration = JsonSerializer.SerializeToDocument(new LoadModelRequest(
             modelPath,
-            "Vulkan",
-            -1,
+            "CUDA",
+            12,
             4096,
-            new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase) { [device] = 1 },
-            null,
-            Devices: [device]));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await runtime.LoadAsync(
-            new BackendLoadRequest(modelPath, "llama.vulkan", configuration.RootElement),
-            timeout.Token);
+            new Dictionary<string, float>(),
+            new LlamaAdvancedSettings(Threads: 4, BatchSize: 64)));
 
-        var content = "Reply with exactly: LLAMA_VULKAN_OK";
-        var messages = new[] { new ChatMessage("user", content) };
-        var request = new OpenAiBackendChatRequest(
-            "LLama Vulkan",
-            Path.GetFileName(modelPath),
-            modelPath,
-            [new OpenAiChatMessage("user", content)],
-            messages,
-            null,
-            new ChatGenerationOptions(MaxTokens: 8, Temperature: 0, TopP: 1, TopK: 1, RepetitionPenalty: 1),
-            BackendVariantId: "llama.vulkan");
-        var streamedText = new List<string>();
+        try
+        {
+            await runtime.LoadAsync(new BackendLoadRequest(modelPath, "llama.cuda12", configuration.RootElement));
 
-        var result = await runtime.GenerateAsync(
-            request,
-            text =>
+            var status = runtime.GetStatus();
+            Assert.IsTrue(status.IsModelLoaded);
+            Assert.AreEqual("llama.cuda12", status.BackendVariantId);
+            Assert.AreEqual(12, status.GpuLayerCount);
+            Assert.IsNotNull(host.StartedRequest);
+            Assert.AreEqual("ghcr.io/ggml-org/llama.cpp:server-cuda", host.StartedRequest.Image);
+            CollectionAssert.Contains(host.StartedRequest.Arguments.ToArray(), "--ctx-size");
+            CollectionAssert.Contains(host.StartedRequest.Arguments.ToArray(), "4096");
+            CollectionAssert.Contains(host.StartedRequest.Arguments.ToArray(), "12");
+
+            var chat = new OpenAiBackendChatRequest(
+                "CUDA",
+                Path.GetFileNameWithoutExtension(modelPath),
+                modelPath,
+                [new OpenAiChatMessage("user", "Say hello")],
+                [new ChatMessage("user", "Say hello")],
+                null,
+                new ChatGenerationOptions(MaxTokens: 8),
+                BackendVariantId: "llama.cuda12");
+            var deltas = new List<string>();
+            var result = await runtime.GenerateAsync(chat, delta =>
             {
-                streamedText.Add(text);
+                deltas.Add(delta);
                 return Task.CompletedTask;
-            },
-            timeout.Token);
+            });
 
-        Assert.IsFalse(string.IsNullOrWhiteSpace(result.Text));
-        Assert.IsNotEmpty(streamedText);
-        Assert.IsFalse(string.IsNullOrWhiteSpace(string.Concat(streamedText)));
-        Assert.IsTrue(result.TokenCount <= 8);
+            Assert.AreEqual("container response", result.Text);
+            CollectionAssert.AreEqual(new[] { "container response" }, deltas);
+            await runtime.StopAsync();
+            Assert.IsTrue(host.Stopped);
+            Assert.IsFalse(runtime.GetStatus().IsModelLoaded);
+        }
+        finally
+        {
+            File.Delete(modelPath);
+        }
+    }
+
+    private sealed class FakeDockerContainerHost : IDockerContainerHost
+    {
+        public DockerContainerRequest? StartedRequest { get; private set; }
+
+        public bool Stopped { get; private set; }
+
+        public Task<DockerContainerHandle> StartAsync(
+            DockerContainerRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            StartedRequest = request;
+            return Task.FromResult(new DockerContainerHandle(
+                "fake-container-id",
+                request.Name,
+                new Uri($"http://127.0.0.1:{request.HostPort}/")));
+        }
+
+        public Task<bool> IsRunningAsync(
+            DockerContainerHandle container,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(!Stopped);
+
+        public Task StopAsync(DockerContainerHandle container, CancellationToken cancellationToken = default)
+        {
+            Stopped = true;
+            return Task.CompletedTask;
+        }
+
+        public Task<string> ReadLogsAsync(
+            DockerContainerHandle container,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(string.Empty);
+    }
+
+    private sealed class FakeOpenAiHandler(string modelId) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/v1/models")
+            {
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        data = new[] { new { id = modelId } }
+                    }))
+                });
+            }
+
+            if (request.RequestUri?.AbsolutePath == "/v1/chat/completions")
+            {
+                const string stream =
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"container response\"},\"finish_reason\":null}]}\n\n" +
+                    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+                    "data: [DONE]\n\n";
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(stream, Encoding.UTF8, "text/event-stream")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        }
     }
 }

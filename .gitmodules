@@ -1,17 +1,3 @@
-[submodule "origins/localai"]
-	path = origins/localai
-	url = https://github.com/mudler/LocalAI.git
-[submodule "origins/sidatacom/LLamaSharp"]
-	path = origins/sidatacom/LLamaSharp
-	url = https://github.com/sidatacom/LLamaSharp.git
-[submodule "origins/sidatacom/OpenVINO-CSharp-API"]
-	path = origins/sidatacom/OpenVINO-CSharp-API
-	url = https://github.com/sidatacom/OpenVINO-CSharp-API.git
-	branch = csharp3.3
-[submodule "origins/sidatacom/dotLLM"]
-	path = origins/sidatacom/dotLLM
-	url = https://github.com/sidatacom/dotLLM.git
-	branch = main
 [submodule "origins/sidatacom/fluentui-blazor"]
 	path = origins/sidatacom/fluentui-blazor
 	url = https://github.com/sidatacom/fluentui-blazor.git

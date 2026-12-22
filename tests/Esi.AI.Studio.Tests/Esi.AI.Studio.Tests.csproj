@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Esi.AI/Esi.AI.Studio/Esi.AI.Studio.csproj" />
+    <ProjectReference Include="../../src/Esi.AI/Esi.AI.Backend/Esi.AI.Backend.csproj" />
   </ItemGroup>
 
   <ItemGroup>

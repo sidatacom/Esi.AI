@@ -1,0 +1,35 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Esi.AI.Backend</RootNamespace>
+    <AssemblyName>Esi.AI.Backend</AssemblyName>
+    <Description>Central backend runtime assembly for Esi.AI inference engine orchestration.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Esi.AI.Backend.Abstractions/Esi.AI.Backend.Abstractions.csproj" />
+    <ProjectReference Include="../Esi.AI.Models/Esi.AI.Models.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Esi.AI.Backend.Strata/*.cs" Link="Strata/%(Filename)%(Extension)" />
+    <Compile Include="../Esi.AI.Backend.Vllm.Cuda12/*.cs" Link="Vllm/Cuda12/%(Filename)%(Extension)" />
+    <Compile Include="../Esi.AI.Backend.Vllm.Xpu/*.cs" Link="Vllm/Xpu/%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="Esi.AI.Backend.Llama.Cuda12.Tests" />
+    <InternalsVisibleTo Include="Esi.AI.Backend.Llama.Sycl.Tests" />
+    <InternalsVisibleTo Include="Esi.AI.Backend.Llama.Vulkan.Tests" />
+    <InternalsVisibleTo Include="Esi.AI.Backend.OpenVino.Tests" />
+    <InternalsVisibleTo Include="Esi.AI.Backend.Vllm.Cuda12.Tests" />
+    <InternalsVisibleTo Include="Esi.AI.Backend.Vllm.Xpu.Tests" />
+    <InternalsVisibleTo Include="Esi.AI.Studio.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -16,7 +16,9 @@ public sealed class BackendRequirementMonitor : BackgroundService, IBackendRequi
         new("llama.sycl", ConfigurationBackend.Llama, "Intel / XPU", ["sycl:0"]),
         new("openvino", ConfigurationBackend.OpenVino, "Intel / XPU", []),
         new("vllm.cuda12", ConfigurationBackend.Vllm, "NVIDIA / CUDA", ["cuda:0"]),
-        new("vllm.xpu", ConfigurationBackend.Vllm, "Intel / XPU", ["xpu:0"])
+        new("vllm.xpu", ConfigurationBackend.Vllm, "Intel / XPU", ["xpu:0"]),
+        new("strata.intel", ConfigurationBackend.Strata, "Intel / XPU", ["xpu:0", "sycl:0"]),
+        new("strata.intel", ConfigurationBackend.Strata, "NVIDIA / CUDA", ["cuda:0"])
     ];
 
     private static readonly string[] BackendIds = Routes
@@ -215,7 +217,6 @@ public sealed class BackendRequirementMonitor : BackgroundService, IBackendRequi
 
         var diagnostics = await sandbox.DiagnoseRequirementsAsync(
             route.Backend,
-            "python3",
             AppContext.BaseDirectory,
             route.Devices,
             cancellationToken).ConfigureAwait(false);

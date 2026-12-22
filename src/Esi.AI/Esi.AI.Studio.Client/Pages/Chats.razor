@@ -160,8 +160,12 @@
         ClientState.Changed += HandleStateChanged;
         await LoadLoadedModelsAsync();
         await LoadChatsAsync();
-        if (chatSummaries.Count > 0)
-            await SelectChatAsync(chatSummaries[0].Id);
+        var selectedChatId = pageState.SelectedChatId;
+        var chatId = selectedChatId.HasValue && chatSummaries.Any(chat => chat.Id == selectedChatId.Value)
+            ? selectedChatId.Value
+            : chatSummaries.FirstOrDefault()?.Id;
+        if (chatId.HasValue)
+            await SelectChatAsync(chatId.Value);
     }
     private async Task LoadLoadedModelsAsync()
     {
@@ -239,9 +243,9 @@
         return new(thinking, answer);
     }
     private async Task LoadChatsAsync() { chatSummaries.Clear(); chatSummaries.AddRange(await DataService.Chat_ReadAsync()); }
-    private async Task NewChatAsync() { currentChat = await DataService.Chat_CreateAsync(new CreateChatRequest()); SetSelectedModel(LoadedModels.FirstOrDefault()); await LoadChatsAsync(); statusMessage = null; }
-    private async Task SelectChatAsync(Guid id) { currentChat = await DataService.Chat_ReadAsync(id); composer.Content = string.Empty; statusMessage = null; }
-    private async Task DeleteChatAsync(Guid id) { if (isSending) return; try { await DataService.Chat_DeleteAsync(id); chatSummaries.RemoveAll(chat => chat.Id == id); if (currentChat?.Id == id) { currentChat = null; composer.Content = string.Empty; if (chatSummaries.Count > 0) await SelectChatAsync(chatSummaries[0].Id); } statusMessage = "Chat gelöscht."; } catch (Exception exception) { statusMessage = exception.Message; } }
+    private async Task NewChatAsync() { currentChat = await DataService.Chat_CreateAsync(new CreateChatRequest()); pageState.SelectedChatId = currentChat.Id; SetSelectedModel(LoadedModels.FirstOrDefault()); await LoadChatsAsync(); statusMessage = null; }
+    private async Task SelectChatAsync(Guid id) { currentChat = await DataService.Chat_ReadAsync(id); pageState.SelectedChatId = id; composer.Content = string.Empty; statusMessage = null; }
+    private async Task DeleteChatAsync(Guid id) { if (isSending) return; try { await DataService.Chat_DeleteAsync(id); chatSummaries.RemoveAll(chat => chat.Id == id); if (currentChat?.Id == id) { currentChat = null; pageState.SelectedChatId = null; composer.Content = string.Empty; if (chatSummaries.Count > 0) await SelectChatAsync(chatSummaries[0].Id); } statusMessage = "Chat gelöscht."; } catch (Exception exception) { statusMessage = exception.Message; } }
     private async Task SelectImageAsync(InputFileChangeEventArgs args)
     {
         var file = args.File;
@@ -343,11 +347,24 @@
     private string GetModelDisplayName(LoadedModelStatus model) =>
         localModels.FirstOrDefault(item => string.Equals(item.Path, model.ModelPath, StringComparison.OrdinalIgnoreCase))?.Name
         ?? GetModelDisplayName(model.ModelPath);
-    private static string GetModelDisplayName(string modelPath)
+    private string GetModelDisplayName(string modelPath)
     {
+        var knownModel = localModels.FirstOrDefault(item =>
+            string.Equals(item.Path, modelPath, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(knownModel?.Name))
+            return knownModel.Name;
+
         var normalizedPath = modelPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var fileName = Path.GetFileName(normalizedPath);
-        return string.IsNullOrWhiteSpace(fileName) ? normalizedPath : Path.GetFileNameWithoutExtension(fileName);
+        if (string.IsNullOrWhiteSpace(fileName))
+            return normalizedPath;
+
+        var baseName = System.Text.RegularExpressions.Regex.Replace(
+            Path.GetFileNameWithoutExtension(fileName),
+            @"-\d{5}-of-\d{5}$",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return baseName;
     }
     private sealed record MessageContent(string? Thinking, string Answer);
 }

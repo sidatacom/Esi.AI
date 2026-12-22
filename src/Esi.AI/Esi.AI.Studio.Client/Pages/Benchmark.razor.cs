@@ -10,8 +10,9 @@ namespace Esi.AI.Studio.Client.Pages;
 
 public partial class Benchmark : IAsyncDisposable
 {
-    private const int MaxRepeatCount = 127850;
+    private const int MaxRepeatCount = Qwen38BenchmarkRunner.LongContextRepeatCount;
     private const string RunIdPrefix = "QWEN38-BENCH-V1-";
+    private const double MinimumDecodeTokensPerSecond = 40d;
 
     private readonly Qwen38BenchmarkRunner benchmarkRunner;
     private IReadOnlyList<ModelConfiguration> configurations = [];
@@ -26,7 +27,7 @@ public partial class Benchmark : IAsyncDisposable
     private Qwen38BenchmarkSummary? shortSummary;
     private CancellationTokenSource? runCancellation;
     private int shortRepeatCount = 390;
-    private int longRepeatCount = MaxRepeatCount;
+    private int longRepeatCount = Qwen38BenchmarkRunner.LongContextRepeatCount;
     private int warmups = 1;
     private int measuredRuns = 5;
     private int currentRun;
@@ -44,7 +45,7 @@ public partial class Benchmark : IAsyncDisposable
 
     private IReadOnlyList<ModelConfiguration> BenchmarkProfiles => configurations
         .Where(configuration =>
-            configuration.Backend is ConfigurationBackend.Llama or ConfigurationBackend.OpenVino or ConfigurationBackend.Vllm &&
+            configuration.Backend is ConfigurationBackend.Llama or ConfigurationBackend.OpenVino or ConfigurationBackend.Vllm or ConfigurationBackend.Strata &&
             configuration.Name.StartsWith("Benchmark", StringComparison.OrdinalIgnoreCase))
         .OrderBy(configuration => configuration.BackendVariantId, StringComparer.OrdinalIgnoreCase)
         .ThenBy(configuration => configuration.Name, StringComparer.OrdinalIgnoreCase)
@@ -107,9 +108,7 @@ public partial class Benchmark : IAsyncDisposable
         measuredRuns is >= 1 and <= 20;
 
     private bool CanStartLongBenchmark => CanStartBenchmark &&
-        shortBenchmarkProfileId == selectedProfileId &&
-        shortBenchmarkPassed &&
-        longRepeatCount is >= 1 and <= MaxRepeatCount;
+        longRepeatCount == Qwen38BenchmarkRunner.LongContextRepeatCount;
 
     private bool shortBenchmarkPassed;
 
@@ -207,7 +206,9 @@ public partial class Benchmark : IAsyncDisposable
             return;
 
         shortBenchmarkPassed = measured.Length == measuredRuns &&
-            measured.All(result => result.CompletionLengthMatchesLimit && result.Fits131072Context);
+            measured.All(result => result.CompletionLengthMatchesLimit && result.Fits131072Context) &&
+            shortSummary.MedianClientDecodeTokensPerSecond is double medianRate &&
+            medianRate >= MinimumDecodeTokensPerSecond;
         if (shortBenchmarkPassed)
         {
             shortBenchmarkProfileId = profile.Id;
@@ -215,7 +216,10 @@ public partial class Benchmark : IAsyncDisposable
         }
         else
         {
-            statusMessage = "Kurzbenchmark beendet, aber mindestens ein Messlauf hat die Vergleichskriterien nicht erfüllt.";
+            var median = shortSummary.MedianClientDecodeTokensPerSecond;
+            statusMessage = median is double measuredMedian && measuredMedian < MinimumDecodeTokensPerSecond
+                ? $"Kurzbenchmark beendet: {measuredMedian:F2} tok/s liegen unter dem erforderlichen Minimum von {MinimumDecodeTokensPerSecond:F0} tok/s."
+                : "Kurzbenchmark beendet, aber mindestens ein Messlauf hat die Vergleichskriterien nicht erfüllt.";
         }
     }
 
@@ -432,6 +436,7 @@ public partial class Benchmark : IAsyncDisposable
         ConfigurationBackend.Llama => "LLama.cpp",
         ConfigurationBackend.OpenVino => "OpenVINO",
         ConfigurationBackend.Vllm => "vLLM",
+        ConfigurationBackend.Strata => "Strata",
         _ => backend.ToString()
     };
 

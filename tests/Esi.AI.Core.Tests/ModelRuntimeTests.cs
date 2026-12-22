@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Esi.AI.Backend.Abstractions;
 using Esi.AI.Core.ModelLoading;
@@ -10,427 +11,217 @@ namespace Esi.AI.Core.Tests;
 public sealed class ModelRuntimeTests
 {
     [TestMethod]
-    public void PythonLifecycleHelper_WhenCoreBridgeIsDeployed_IsAvailableBesideBridge()
+    public async Task LoadBackendAsync_WhenRuntimeLoads_PublishesLifecycleAndLoadedModel()
     {
-        var helperPath = Path.Combine(AppContext.BaseDirectory, "Python", "esi_process_lifecycle.py");
-
-        Assert.IsTrue(File.Exists(helperPath), $"The shared Python lifecycle helper was not deployed to '{helperPath}'.");
-    }
-
-    [TestMethod]
-    public async Task StopAsync_WhenNoModelsAreLoaded_LeavesAllRuntimesUnloaded()
-    {
-        using var llama = new LlamaModelLoader();
-        using var openVino = new OpenVinoModelLoader();
-        using var loader = new ModelRuntime(llama, openVino);
-
-        await loader.StopAsync();
-
-        Assert.IsFalse(loader.LoadedModel_Read().IsModelLoaded);
-        Assert.IsFalse(loader.GetOpenVinoStatus().IsModelLoaded);
-    }
-
-    [TestMethod]
-    public async Task StopAsync_WhenBackendRuntimeStopFails_AggregatesFailureAfterPublishingDelete()
-    {
-        var runtime = new RecordingBackendRuntime { ThrowOnStop = true };
+        var backend = new RecordingBackendRuntime("llama.vulkan");
         var publisher = new RecordingStatusPublisher();
-        using var modelRuntime = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            statusPublisher: publisher,
-            backendRuntimeResolver: new BackendRuntimeResolver([runtime]));
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([backend]), publisher);
+        using var configuration = JsonDocument.Parse("{}");
 
-        var exception = await Assert.ThrowsExceptionAsync<AggregateException>(() => modelRuntime.StopAsync());
+        await runtime.LoadBackendAsync(new BackendLoadRequest("/models/model.gguf", backend.Descriptor.Id, configuration.RootElement));
 
-        Assert.AreEqual(1, exception.InnerExceptions.Count);
-        CollectionAssert.AreEqual(new[] { "delete" }, publisher.Events);
+        var status = runtime.LoadedModel_Read();
+        Assert.IsTrue(status.IsModelLoaded);
+        Assert.AreEqual(backend.Descriptor.Id, status.LoadedModels.Single().BackendVariantId);
+        CollectionAssert.AreEqual(new[] { "create", "update" }, publisher.Events.ToArray());
     }
 
     [TestMethod]
-    public async Task StopAsync_WhenMultipleBackendRuntimesAreRegistered_StopsThemConcurrently()
+    public async Task LoadBackendAsync_WhenRuntimeFails_PublishesDeleteAndPropagatesFailure()
     {
-        var firstRuntime = new RecordingBackendRuntime("vllm.xpu", ConfigurationBackend.Vllm)
+        var backend = new RecordingBackendRuntime("llama.vulkan")
         {
-            WaitForStopRelease = true
+            LoadException = new InvalidOperationException("container failed")
         };
-        var secondRuntime = new RecordingBackendRuntime("llama.vulkan")
-        {
-            WaitForStopRelease = true
-        };
-        using var modelRuntime = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            backendRuntimeResolver: new BackendRuntimeResolver([firstRuntime, secondRuntime]));
+        var publisher = new RecordingStatusPublisher();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([backend]), publisher);
+        using var configuration = JsonDocument.Parse("{}");
 
-        var stopTask = modelRuntime.StopAsync();
-        try
-        {
-            await Task.WhenAll(firstRuntime.StopStarted.Task, secondRuntime.StopStarted.Task)
-                .WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        finally
-        {
-            firstRuntime.ReleaseStop.TrySetResult(true);
-            secondRuntime.ReleaseStop.TrySetResult(true);
-            await stopTask;
-        }
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            runtime.LoadBackendAsync(new BackendLoadRequest("/models/model.gguf", backend.Descriptor.Id, configuration.RootElement)));
 
-        Assert.AreEqual(1, firstRuntime.StopCount);
-        Assert.AreEqual(1, secondRuntime.StopCount);
+        Assert.AreEqual("container failed", exception.Message);
+        Assert.IsFalse(runtime.LoadedModel_Read().LoadedModels.Any());
+        CollectionAssert.AreEqual(new[] { "create", "update", "delete" }, publisher.Events.ToArray());
     }
 
     [TestMethod]
-    public async Task PackagedRuntime_LoadGenerateAndUnload_UsesSelectedVariant()
+    public async Task GenerateBackendAsync_WhenVariantIsSelected_UsesThatRuntime()
     {
-        var runtime = new RecordingBackendRuntime();
-        using var modelRuntime = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            backendRuntimeResolver: new BackendRuntimeResolver([runtime]));
-        const string modelPath = "/models/variant.gguf";
-        var loadRequest = new BackendLoadRequest(modelPath, runtime.Descriptor.Id, JsonSerializer.SerializeToElement(new { }));
-
-        await modelRuntime.LoadBackendAsync(loadRequest);
-        Assert.AreEqual(runtime.Descriptor.Id, modelRuntime.LoadedModel_Read().LoadedModels.Single().BackendVariantId);
-
-        var chatRequest = new OpenAiBackendChatRequest(
+        var vulkan = new RecordingBackendRuntime("llama.vulkan");
+        var cuda = new RecordingBackendRuntime("llama.cuda12");
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([vulkan, cuda]));
+        using var configuration = JsonDocument.Parse("{}");
+        await runtime.LoadBackendAsync(new BackendLoadRequest("/models/shared.gguf", vulkan.Descriptor.Id, configuration.RootElement));
+        await runtime.LoadBackendAsync(new BackendLoadRequest("/models/shared.gguf", cuda.Descriptor.Id, configuration.RootElement));
+        var request = new OpenAiBackendChatRequest(
             "CUDA",
-            "variant",
-            modelPath,
-            [],
+            "shared",
+            "/models/shared.gguf",
+            [new OpenAiChatMessage("user", "hello")],
             [new ChatMessage("user", "hello")],
             null,
             new ChatGenerationOptions(),
-            BackendVariantId: runtime.Descriptor.Id);
-        var generated = await modelRuntime.GenerateBackendAsync(chatRequest);
+            BackendVariantId: cuda.Descriptor.Id);
 
-        Assert.AreSame(chatRequest, runtime.LastRequest);
-        Assert.AreEqual("fake response", generated.Text);
-        await modelRuntime.UnloadAsync(modelPath, ConfigurationBackend.Llama);
-        Assert.IsFalse(modelRuntime.LoadedModel_Read().LoadedModels.Any());
+        var result = await runtime.GenerateBackendAsync(request);
+
+        Assert.AreEqual("response from llama.cuda12", result.Text);
+        Assert.IsNull(vulkan.LastRequest);
+        Assert.AreSame(request, cuda.LastRequest);
     }
 
     [TestMethod]
-    public async Task GetLoadedBackendVariantId_WhenSameModelIsLoadedByMultipleVariants_ReturnsRequestedVariant()
+    public async Task GetOpenVinoStatus_WhenContainerModelIsLoaded_ReportsRuntimeStatus()
     {
-        const string modelPath = "/models/shared.gguf";
-        var vulkanRuntime = new RecordingBackendRuntime("llama.vulkan");
-        var cudaRuntime = new RecordingBackendRuntime("llama.cuda12");
-        using var modelRuntime = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            backendRuntimeResolver: new BackendRuntimeResolver([vulkanRuntime, cudaRuntime]));
+        var backend = new RecordingBackendRuntime(
+            "openvino",
+            new BackendVariantDescriptor("openvino", ConfigurationBackend.OpenVino, "OpenVINO", "OpenVINO container", "OpenVINO"));
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([backend]));
         using var configuration = JsonDocument.Parse("{}");
+        await runtime.LoadBackendAsync(new BackendLoadRequest("/models/openvino", backend.Descriptor.Id, configuration.RootElement));
 
-        await modelRuntime.LoadBackendAsync(new BackendLoadRequest(modelPath, "llama.vulkan", configuration.RootElement));
-        await modelRuntime.LoadBackendAsync(new BackendLoadRequest(modelPath, "llama.cuda12", configuration.RootElement));
+        var status = runtime.GetOpenVinoStatus();
 
-        Assert.AreEqual("llama.vulkan", modelRuntime.GetLoadedBackendVariantId(modelPath, "llama.vulkan"));
-        Assert.AreEqual("llama.cuda12", modelRuntime.GetLoadedBackendVariantId(modelPath, "llama.cuda12"));
-        Assert.ThrowsExactly<InvalidOperationException>(() => modelRuntime.GetLoadedBackendVariantId(modelPath));
+        Assert.AreEqual("/models/openvino", status.ModelPath);
+        Assert.AreEqual("OpenVINO", status.Device);
+        Assert.IsTrue(status.IsModelLoaded);
     }
 
     [TestMethod]
-    public async Task LoadBackendAsync_WhenStartingAnotherBackend_StopsInactiveRuntimesAndKeepsLoadedRuntimes()
+    public async Task StopAsync_WhenRuntimeStopFails_AggregatesFailureAfterPublishingDelete()
     {
-        var activeRuntime = new RecordingBackendRuntime("llama.vulkan");
-        var inactiveRuntime = new RecordingBackendRuntime("vllm.xpu", ConfigurationBackend.Vllm);
-        var requestedRuntime = new RecordingBackendRuntime("llama.cuda12");
-        using var modelRuntime = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            backendRuntimeResolver: new BackendRuntimeResolver([activeRuntime, inactiveRuntime, requestedRuntime]));
-        using var configuration = JsonDocument.Parse("{}");
-
-        await modelRuntime.LoadBackendAsync(new BackendLoadRequest("/models/active.gguf", activeRuntime.Descriptor.Id, configuration.RootElement));
-        await modelRuntime.LoadBackendAsync(new BackendLoadRequest("/models/requested.gguf", requestedRuntime.Descriptor.Id, configuration.RootElement));
-
-        Assert.AreEqual(2, inactiveRuntime.StopCount);
-        Assert.AreEqual(0, activeRuntime.StopCount);
-        Assert.IsTrue(activeRuntime.GetStatus().IsModelLoaded);
-        Assert.IsTrue(requestedRuntime.GetStatus().IsModelLoaded);
-    }
-
-    [TestMethod]
-    public async Task LoadBackendAsync_WhenInactiveRuntimeCannotStop_DoesNotStartRequestedRuntime()
-    {
-        var inactiveRuntime = new RecordingBackendRuntime("vllm.xpu", ConfigurationBackend.Vllm)
-        {
-            ThrowOnStop = true
-        };
-        var requestedRuntime = new RecordingBackendRuntime("llama.cuda12");
-        using var modelRuntime = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            backendRuntimeResolver: new BackendRuntimeResolver([inactiveRuntime, requestedRuntime]));
-        using var configuration = JsonDocument.Parse("{}");
-
-        var exception = await Assert.ThrowsExceptionAsync<AggregateException>(() =>
-            modelRuntime.LoadBackendAsync(new BackendLoadRequest("/models/requested.gguf", requestedRuntime.Descriptor.Id, configuration.RootElement)));
-
-        Assert.Contains("Could not stop unused backend runtimes", exception.Message);
-        Assert.AreEqual(0, requestedRuntime.LoadCount);
-    }
-
-    [TestMethod]
-    public async Task LoadBackendAsync_WhenAnotherBackendIsLoading_DoesNotStopItsRuntime()
-    {
-        var loadingRuntime = new RecordingBackendRuntime("llama.vulkan")
-        {
-            WaitForLoadRelease = true
-        };
-        var requestedRuntime = new RecordingBackendRuntime("vllm.xpu", ConfigurationBackend.Vllm);
-        using var modelRuntime = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            backendRuntimeResolver: new BackendRuntimeResolver([loadingRuntime, requestedRuntime]));
-        using var configuration = JsonDocument.Parse("{}");
-
-        var pendingLoad = modelRuntime.LoadBackendAsync(
-            new BackendLoadRequest("/models/loading.gguf", loadingRuntime.Descriptor.Id, configuration.RootElement));
-        await loadingRuntime.LoadStarted.Task;
-
-        try
-        {
-            await modelRuntime.LoadBackendAsync(
-                new BackendLoadRequest("/models/requested.gguf", requestedRuntime.Descriptor.Id, configuration.RootElement));
-
-            Assert.AreEqual(0, loadingRuntime.StopCount);
-        }
-        finally
-        {
-            loadingRuntime.ReleaseLoad.TrySetResult(true);
-            await pendingLoad;
-        }
-    }
-
-    [TestMethod]
-    public void SupportsImageInput_WhenBackendIsUnknown_ReturnsFalse()
-    {
-        using var loader = new ModelRuntime();
-
-        Assert.IsFalse(loader.SupportsImageInput("unknown", null));
-    }
-
-    [TestMethod]
-    public void ModelLifecycleCoordinator_WhenOperationTransitions_StoresLatestState()
-    {
-        var coordinator = new ModelLifecycleCoordinator();
-        const string modelPath = "model.gguf";
-
-        coordinator.Begin(modelPath, ConfigurationBackend.Llama, "CUDA");
-        coordinator.Complete(modelPath, ConfigurationBackend.Llama, "CUDA");
-
-        var state = coordinator.Read(modelPath, ConfigurationBackend.Llama);
-
-        Assert.IsNotNull(state);
-        Assert.AreEqual(ModelLifecyclePhase.Loaded, state.Phase);
-        Assert.AreEqual("CUDA", state.Runtime);
-        Assert.IsNull(state.Error);
-    }
-
-    [TestMethod]
-    public void ModelLifecycleCoordinator_WhenOperationFails_StoresDiagnostic()
-    {
-        var coordinator = new ModelLifecycleCoordinator();
-
-        coordinator.Fail("model.gguf", ConfigurationBackend.Llama, "CUDA", "load failed");
-
-        var state = coordinator.Read("model.gguf", ConfigurationBackend.Llama);
-
-        Assert.IsNotNull(state);
-        Assert.AreEqual(ModelLifecyclePhase.Failed, state.Phase);
-        Assert.AreEqual("load failed", state.Error);
-    }
-
-    [TestMethod]
-    public void OpenVinoLoadGate_WhenAlreadyEntered_RejectsSecondLoadUntilReleased()
-    {
-        var gate = new OpenVinoLoadGate();
-
-        Assert.IsTrue(gate.TryEnter());
-        Assert.IsFalse(gate.TryEnter());
-
-        gate.Exit();
-
-        Assert.IsTrue(gate.TryEnter());
-    }
-
-    [TestMethod]
-    public async Task LoadAsync_WhenOpenVinoModelPathIsMissing_PublishesCreateUpdateAndDelete()
-    {
+        var backend = new RecordingBackendRuntime("llama.vulkan") { StopException = new InvalidOperationException("stop failed") };
         var publisher = new RecordingStatusPublisher();
-        using var loader = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            statusPublisher: publisher);
-        var modelPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([backend]), publisher);
 
-        await Assert.ThrowsExceptionAsync<FileNotFoundException>(() => loader.LoadAsync(new OpenVinoLoadRequest(modelPath, "GPU.1")));
+        var exception = await Assert.ThrowsExactlyAsync<AggregateException>(() => runtime.StopAsync());
 
-        CollectionAssert.AreEqual(new[] { "create", "update", "delete" }, publisher.Events);
-        Assert.IsTrue(publisher.Statuses[0].LoadedModels.Any(model => model.ModelPath == modelPath && model.IsLoading));
-        Assert.IsFalse(publisher.Statuses[1].LoadedModels.Any(model => model.ModelPath == modelPath));
+        Assert.AreEqual(1, exception.InnerExceptions.Count);
+        CollectionAssert.AreEqual(new[] { "delete" }, publisher.Events.ToArray());
     }
 
-    [TestMethod]
-    public async Task LoadAsync_WhenCreatePublicationFails_StillAttemptsBackendLoad()
+    private sealed class RecordingBackendRuntime(
+        string variantId,
+        BackendVariantDescriptor? descriptor = null) : IBackendRuntime
     {
-        var publisher = new RecordingStatusPublisher { ThrowOnCreate = true };
-        using var loader = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            statusPublisher: publisher);
-        var modelPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        private readonly object sync = new();
+        private string? modelPath;
 
-        await Assert.ThrowsExceptionAsync<FileNotFoundException>(() => loader.LoadAsync(new OpenVinoLoadRequest(modelPath, "GPU.1")));
+        public BackendVariantDescriptor Descriptor { get; } = descriptor ?? new(
+            variantId,
+            ConfigurationBackend.Llama,
+            variantId,
+            variantId,
+            "Vulkan");
 
-        CollectionAssert.AreEqual(new[] { "create", "update", "delete" }, publisher.Events);
-    }
+        public Exception? LoadException { get; init; }
 
-    [TestMethod]
-    public async Task LoadAsync_WhenUpdatePublicationFails_PreservesBackendFailureAndPublishesDelete()
-    {
-        var publisher = new RecordingStatusPublisher { ThrowOnUpdate = true };
-        using var loader = new ModelRuntime(
-            new LlamaModelLoader(),
-            new OpenVinoModelLoader(),
-            new PythonInferenceServer(),
-            statusPublisher: publisher);
-        var modelPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        public Exception? StopException { get; init; }
 
-        await Assert.ThrowsExceptionAsync<FileNotFoundException>(() => loader.LoadAsync(new OpenVinoLoadRequest(modelPath, "GPU.1")));
+        public OpenAiBackendChatRequest? LastRequest { get; private set; }
 
-        CollectionAssert.AreEqual(new[] { "create", "update", "delete" }, publisher.Events);
+        public ModelLoadStatus GetStatus()
+        {
+            lock (sync)
+            {
+                var loaded = modelPath is not null;
+                var models = loaded
+                    ? new[]
+                    {
+                        new LoadedModelStatus(
+                            modelPath!,
+                            Descriptor.Family,
+                            Descriptor.RuntimeName,
+                            0,
+                            2048,
+                            1024,
+                            [],
+                            null,
+                            "ready",
+                            BackendVariantId: Descriptor.Id)
+                    }
+                    : [];
+                return new ModelLoadStatus(
+                    modelPath,
+                    Descriptor.Route,
+                    0,
+                    2048,
+                    loaded ? 1024UL : 0,
+                    0,
+                    [],
+                    null,
+                    "ready",
+                    new Dictionary<string, float>(),
+                    loaded,
+                    models,
+                    Descriptor.Id);
+            }
+        }
+
+        public bool SupportsImageInput(string? requestedModelPath) => false;
+
+        public Task LoadAsync(BackendLoadRequest request, CancellationToken cancellationToken = default)
+        {
+            if (LoadException is not null)
+                throw LoadException;
+            lock (sync)
+                modelPath = request.ModelPath;
+            return Task.CompletedTask;
+        }
+
+        public Task UnloadAsync(string requestedModelPath, CancellationToken cancellationToken = default)
+        {
+            lock (sync)
+                modelPath = null;
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken = default)
+        {
+            if (StopException is not null)
+                throw StopException;
+            lock (sync)
+                modelPath = null;
+            return Task.CompletedTask;
+        }
+
+        public Task<GenerationResult> GenerateAsync(
+            OpenAiBackendChatRequest request,
+            Func<string, Task>? onToken = null,
+            CancellationToken cancellationToken = default)
+        {
+            LastRequest = request;
+            return Task.FromResult(new GenerationResult($"response from {Descriptor.Id}", 1, TimeSpan.Zero, 1));
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class RecordingStatusPublisher : IModelRuntimeStatusPublisher
     {
-        public List<string> Events { get; } = [];
+        private readonly ConcurrentQueue<string> events = new();
 
-        public List<ModelLoadStatus> Statuses { get; } = [];
-
-        public bool ThrowOnCreate { get; init; }
-
-        public bool ThrowOnUpdate { get; init; }
-
-        public bool ThrowOnDelete { get; init; }
+        public IReadOnlyCollection<string> Events => events.ToArray();
 
         public Task LoadedModel_CreateAsync(ModelLoadStatus status, CancellationToken cancellationToken = default)
         {
-            Events.Add("create");
-            Statuses.Add(status);
-            if (ThrowOnCreate)
-                throw new InvalidOperationException("create publication failed");
+            events.Enqueue("create");
             return Task.CompletedTask;
         }
 
         public Task LoadedModel_UpdateAsync(ModelLoadStatus status, CancellationToken cancellationToken = default)
         {
-            Events.Add("update");
-            Statuses.Add(status);
-            if (ThrowOnUpdate)
-                throw new InvalidOperationException("update publication failed");
+            events.Enqueue("update");
             return Task.CompletedTask;
         }
 
         public Task LoadedModel_DeleteAsync(ModelLoadStatus status, CancellationToken cancellationToken = default)
         {
-            Events.Add("delete");
-            Statuses.Add(status);
-            if (ThrowOnDelete)
-                throw new InvalidOperationException("delete publication failed");
+            events.Enqueue("delete");
             return Task.CompletedTask;
-        }
-    }
-
-    private sealed class RecordingBackendRuntime(
-        string variantId = "llama.test",
-        ConfigurationBackend backend = ConfigurationBackend.Llama) : IBackendRuntime
-    {
-        private string? modelPath;
-
-        public BackendVariantDescriptor Descriptor { get; } = new(
-            variantId,
-            backend,
-            variantId,
-            $"Test {variantId}",
-            "CUDA");
-
-        public OpenAiBackendChatRequest? LastRequest { get; private set; }
-
-        public bool ThrowOnStop { get; init; }
-
-        public bool WaitForLoadRelease { get; init; }
-
-        public bool WaitForStopRelease { get; init; }
-
-        public int LoadCount { get; private set; }
-
-        public int StopCount { get; private set; }
-
-        public TaskCompletionSource<bool> LoadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource<bool> ReleaseLoad { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource<bool> StopStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource<bool> ReleaseStop { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public ModelLoadStatus GetStatus()
-        {
-            var loadedModels = modelPath is null
-                ? Array.Empty<LoadedModelStatus>()
-                : [new LoadedModelStatus(modelPath, backend, Descriptor.RuntimeName, 0, 0, 0, [], null, BackendVariantId: Descriptor.Id)];
-            return new ModelLoadStatus(modelPath, Descriptor.Route, 0, 0, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), loadedModels.Length > 0, loadedModels, Descriptor.Id);
-        }
-
-        public bool SupportsImageInput(string? path) => false;
-
-        public async Task LoadAsync(BackendLoadRequest request, CancellationToken cancellationToken = default)
-        {
-            LoadCount++;
-            LoadStarted.TrySetResult(true);
-            if (WaitForLoadRelease)
-                await ReleaseLoad.Task.WaitAsync(cancellationToken);
-            modelPath = request.ModelPath;
-        }
-
-        public Task UnloadAsync(string path, CancellationToken cancellationToken = default)
-        {
-            modelPath = null;
-            return Task.CompletedTask;
-        }
-
-        public async Task StopAsync(CancellationToken cancellationToken = default)
-        {
-            StopCount++;
-            StopStarted.TrySetResult(true);
-            if (WaitForStopRelease)
-                await ReleaseStop.Task.WaitAsync(cancellationToken);
-            modelPath = null;
-            if (ThrowOnStop)
-                throw new InvalidOperationException("stop failed");
-        }
-
-        public Task<GenerationResult> GenerateAsync(OpenAiBackendChatRequest request, Func<string, Task>? onToken = null, CancellationToken cancellationToken = default)
-        {
-            LastRequest = request;
-            return Task.FromResult(new GenerationResult("fake response", 2, TimeSpan.Zero, 0));
-        }
-
-        public void Dispose()
-        {
         }
     }
 }

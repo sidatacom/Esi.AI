@@ -1,14 +1,12 @@
-using System.Runtime.CompilerServices;
+using System.Net;
+using System.Text;
 using System.Text.Json;
+using Esi.AI.Backend;
 using Esi.AI.Backend.Abstractions;
 using Esi.AI.Backend.Vllm.Xpu;
-using Esi.AI.Backend.Vllm.Xpu.Grpc;
 using Esi.AI.Models;
-using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using GrpcGenerateResponse = Esi.AI.Backend.Vllm.Xpu.Grpc.GenerateResponse;
-using ModelChatMessage = Esi.AI.Models.ChatMessage;
 
 namespace Esi.AI.Backend.Vllm.Xpu.Tests;
 
@@ -26,7 +24,7 @@ public sealed class VllmXpuBackendTests
     }
 
     [TestMethod]
-    public void AddServices_WhenModuleIsRegistered_ProvidesUnifiedBackendRuntime()
+    public void AddServices_WhenModuleIsRegistered_ProvidesDockerRuntime()
     {
         var services = new ServiceCollection();
         new VllmXpuBackendModule().AddServices(services);
@@ -36,271 +34,185 @@ public sealed class VllmXpuBackendTests
 
         Assert.IsInstanceOfType<VllmXpuRuntime>(runtime);
         Assert.AreEqual("vllm.xpu", runtime.Descriptor.Id);
+        Assert.IsInstanceOfType<DockerContainerHost>(provider.GetRequiredService<IDockerContainerHost>());
     }
 
     [TestMethod]
-    public void NormalizeLoadConfiguration_WhenDeviceIsOmitted_UsesXpuDefaultAndOuterModelPath()
+    public void ResolveDevices_WhenXpuRouteIsSelected_ReturnsNormalizedRoute()
     {
-        using var configuration = JsonDocument.Parse("{}");
-        var request = new BackendLoadRequest("org/model", "vllm.xpu", configuration.RootElement);
-
-        var normalized = VllmXpuRuntime.NormalizeLoadConfiguration(request);
-
-        Assert.AreEqual("org/model", normalized.ModelPath);
-        Assert.AreEqual(ConfigurationBackend.Vllm, normalized.Backend);
-        Assert.AreEqual("xpu:0", normalized.Device);
-    }
-
-    [TestMethod]
-    public void NormalizeLoadConfiguration_WhenBackendIsSerializedAsText_ParsesConfiguration()
-    {
-        using var configuration = JsonDocument.Parse("{\"backend\":\"Vllm\"}");
-        var request = new BackendLoadRequest("org/model", "vllm.xpu", configuration.RootElement);
-
-        var normalized = VllmXpuRuntime.NormalizeLoadConfiguration(request);
-
-        Assert.AreEqual(ConfigurationBackend.Vllm, normalized.Backend);
-    }
-
-    [TestMethod]
-    public void NormalizeLoadConfiguration_WhenCudaDeviceIsSpecified_RejectsNonXpuRoute()
-    {
-        using var configuration = JsonDocument.Parse("{\"device\":\"cuda:0\"}");
-        var request = new BackendLoadRequest("org/model", "vllm.xpu", configuration.RootElement);
-
-        var exception = Assert.ThrowsExactly<ArgumentException>(() => VllmXpuRuntime.NormalizeLoadConfiguration(request));
-
-        Assert.Contains("xpu:<index>", exception.Message);
-    }
-
-    [TestMethod]
-    public void GetLoadedModelId_WhenLoadFails_ThrowsBridgeError()
-    {
-        const string bridgeError = "BrokenPipeError: [Errno 32] Broken pipe\nTraceback (most recent call last):\n  File \"inference_server.py\", line 1, in LoadModel\nBrokenPipeError: [Errno 32] Broken pipe";
-        var response = new ModelOperationResponse
-        {
-            Succeeded = false,
-            Error = bridgeError
-        };
-
-        var exception = Assert.ThrowsExactly<InvalidOperationException>(
-            () => VllmXpuRuntime.GetLoadedModelId(response));
-
-        Assert.AreEqual(bridgeError, exception.Message);
-    }
-
-    [TestMethod]
-    public void ExtractPythonFailureDetails_WhenBridgeExitsWithTraceback_PreservesStackFrames()
-    {
-        const string traceback = "Traceback (most recent call last):\n  File \"inference_server.py\", line 42, in LoadModel\n    initialize_engine()\nRuntimeError: Engine core initialization failed";
-        const string output = "Starting vLLM bridge\n" + traceback;
-
-        var details = VllmXpuRuntime.ExtractPythonFailureDetails(output);
-
-        Assert.AreEqual(traceback, details);
-    }
-
-    [TestMethod]
-    public void FormatPythonBridgeExitDetails_WhenOutputExceedsLimit_ReturnsExitCodeAndBoundedTail()
-    {
-        var output = new string('x', 20_000) + Environment.NewLine + "RuntimeError: final failure";
-
-        var details = VllmXpuRuntime.FormatPythonBridgeExitDetails(17, output);
-
-        Assert.Contains("exited with code 17", details);
-        Assert.Contains("RuntimeError: final failure", details);
-        Assert.IsTrue(details.Length < output.Length);
-    }
-
-    [TestMethod]
-    public void GetLoadedModelId_WhenSuccessResponseHasNoModelId_Throws()
-    {
-        var response = new ModelOperationResponse { Succeeded = true };
-
-        var exception = Assert.ThrowsExactly<InvalidOperationException>(
-            () => VllmXpuRuntime.GetLoadedModelId(response));
-
-        Assert.AreEqual("The vLLM XPU model load succeeded without returning a model ID.", exception.Message);
-    }
-
-    [TestMethod]
-    public void GetLoadedModelId_WhenLoadSucceeds_ReturnsModelId()
-    {
-        var response = new ModelOperationResponse { Succeeded = true, ModelId = "org/model" };
-
-        var modelId = VllmXpuRuntime.GetLoadedModelId(response);
-
-        Assert.AreEqual("org/model", modelId);
-    }
-
-    [TestMethod]
-    public void GetReadyModelId_WhenModelIsNotReady_Throws()
-    {
-        var response = new ReadinessResponse { Ready = true, ModelLoaded = false, ModelId = "org/model" };
-
-        var exception = Assert.ThrowsExactly<InvalidOperationException>(
-            () => VllmXpuRuntime.GetReadyModelId(response, "org/model"));
-
-        Assert.AreEqual("The vLLM XPU runtime has not finished loading the model.", exception.Message);
-    }
-
-    [TestMethod]
-    public void GetReadyModelId_WhenModelIsReady_ReturnsModelId()
-    {
-        var response = new ReadinessResponse { Ready = true, ModelLoaded = true, ModelId = "org/model" };
-
-        var modelId = VllmXpuRuntime.GetReadyModelId(response, "org/model");
-
-        Assert.AreEqual("org/model", modelId);
-    }
-
-    [TestMethod]
-    public void GetReadyModelId_WhenRuntimeReportsDifferentModel_Throws()
-    {
-        var response = new ReadinessResponse { Ready = true, ModelLoaded = true, ModelId = "other/model" };
-
-        var exception = Assert.ThrowsExactly<InvalidOperationException>(
-            () => VllmXpuRuntime.GetReadyModelId(response, "org/model"));
-
-        Assert.Contains("instead of 'org/model'", exception.Message);
-    }
-
-    [TestMethod]
-    public void BuildBootstrapArguments_WhenXpuSettingsAreProvided_ForwardsTypedSettingsAndServerArguments()
-    {
-        var settings = new VllmXpuRuntimeSettings(CclZeIpcExchange: "disabled");
-        var configuration = new PythonInferenceLoadRequest(
+        var configuration = new VllmLoadRequest(
             "org/model",
             ConfigurationBackend.Vllm,
-            Port: 8123,
-            Devices: ["xpu:1"],
-            EnableXpuGraph: true,
-            EnableBf16MtpDraft: true,
-            XpuRuntimeSettings: settings);
+            Device: "xpu:1",
+            Devices: ["xpu:1"]);
 
-        var arguments = VllmXpuRuntime.BuildBootstrapArguments(
-            "/app/Python/vllm_xpu_bootstrap.py",
-            "/app/Python/inference_server.py",
-            configuration);
+        var devices = VllmDockerBackendRuntime.ResolveDevices(configuration, usesXpu: true);
 
-        Assert.AreEqual("/app/Python/vllm_xpu_bootstrap.py", arguments[0]);
-        Assert.AreEqual("--esi-xpu-settings", arguments[1]);
-        using var settingsJson = JsonDocument.Parse(arguments[2]);
-        Assert.AreEqual("disabled", settingsJson.RootElement.GetProperty("cclZeIpcExchange").GetString());
-        CollectionAssert.AreEqual(new[]
-        {
-            "--esi-xpu-graph", "1",
-            "--esi-xpu-bf16-mtp-draft", "1",
-            "--", "/app/Python/inference_server.py",
-            "--host", "127.0.0.1",
-            "--grpc-port", "8123"
-        }, arguments.Skip(3).ToArray());
+        CollectionAssert.AreEqual(new[] { "xpu:1" }, devices.ToArray());
     }
 
     [TestMethod]
-    public void ToGrpcRequest_WhenLoadSettingsAreProvided_MapsXpuModelOptions()
+    public void ResolveDevices_WhenCudaRouteIsSelectedForXpu_RejectsRoute()
     {
-        var request = new PythonInferenceLoadRequest(
+        var configuration = new VllmLoadRequest(
+            "org/model",
+            ConfigurationBackend.Vllm,
+            Device: "cuda:0",
+            Devices: ["cuda:0"]);
+
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            VllmDockerBackendRuntime.ResolveDevices(configuration, usesXpu: true));
+    }
+
+    [TestMethod]
+    public async Task LoadGenerateAndStop_WhenOpenAiContainerIsReady_UsesXpuDockerAndStreamsResponse()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"esi-vllm-xpu-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "config.json"), "{}");
+        var cachePath = Path.Combine(directory, "cache");
+        var host = new FakeDockerContainerHost();
+        var handler = new FakeOpenAiHandler("/models");
+        using var client = new HttpClient(handler);
+        using var runtime = new VllmXpuRuntime(host, client);
+        using var configuration = JsonSerializer.SerializeToDocument(new VllmLoadRequest(
+            directory,
+            ConfigurationBackend.Vllm,
+            MaxModelLength: 32768,
+            TensorParallelSize: 1,
+            Device: "xpu:1",
+            Devices: ["xpu:1"],
+            EnableXpuGraph: true,
+            EnablePrefixCaching: true,
+            XpuRuntimeSettings: new VllmXpuRuntimeSettings(
+                OneApiDeviceSelector: "level_zero:gpu",
+                CclZeIpcExchange: "disabled"),
+            CacheDirectory: cachePath));
+
+        try
+        {
+            await runtime.LoadAsync(new BackendLoadRequest(directory, "vllm.xpu", configuration.RootElement));
+
+            var status = runtime.GetStatus();
+            Assert.IsTrue(status.IsModelLoaded);
+            Assert.AreEqual("xpu:1", status.Devices.Single().DeviceId);
+            Assert.AreEqual("vllm/vllm-openai-xpu:v0.28.0", host.StartedRequest!.Image);
+            Assert.IsTrue(host.StartedRequest.Privileged);
+            Assert.AreEqual("host", host.StartedRequest.IpcMode);
+            Assert.AreEqual("xpu", host.StartedRequest.Environment!["VLLM_TARGET_DEVICE"]);
+            Assert.AreEqual("1", host.StartedRequest.Environment["ZE_AFFINITY_MASK"]);
+            Assert.AreEqual("disabled", host.StartedRequest.Environment["CCL_ZE_IPC_EXCHANGE"]);
+            Assert.IsFalse(host.StartedRequest.Arguments.Contains("--enforce-eager"));
+            CollectionAssert.Contains(
+                host.StartedRequest.Devices!.Select(device => device.HostPath).ToArray(),
+                "/dev/dri");
+
+            var request = new OpenAiBackendChatRequest(
+                "vLLM",
+                "/models",
+                directory,
+                [new OpenAiChatMessage("user", "Say hello")],
+                [new ChatMessage("user", "Say hello")],
+                null,
+                new ChatGenerationOptions(MaxTokens: 8),
+                BackendVariantId: "vllm.xpu");
+            var result = await runtime.GenerateAsync(request);
+
+            Assert.AreEqual("container response", result.Text);
+            Assert.AreEqual("/v1/chat/completions", handler.ChatRequestUri?.AbsolutePath);
+            await runtime.StopAsync();
+            Assert.IsTrue(host.Stopped);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task LoadAsync_WhenLegacyBf16MtpPatchIsRequested_RejectsBeforeStartingContainer()
+    {
+        var host = new FakeDockerContainerHost();
+        using var runtime = new VllmXpuRuntime(host);
+        using var configuration = JsonSerializer.SerializeToDocument(new VllmLoadRequest(
             "org/model",
             ConfigurationBackend.Vllm,
             Device: "xpu:0",
-            Devices: ["xpu:0", "xpu:1"],
-            GpuMemoryUtilization: 85,
-            EnableXpuGraph: true);
+            Devices: ["xpu:0"],
+            EnableBf16MtpDraft: true));
 
-        var grpcRequest = VllmXpuGrpcMapper.ToGrpcRequest(request);
+        var exception = await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
+            runtime.LoadAsync(new BackendLoadRequest("org/model", "vllm.xpu", configuration.RootElement)));
 
-        Assert.AreEqual("vllm", grpcRequest.Engine);
-        Assert.AreEqual("org/model", grpcRequest.ModelPath);
-        Assert.AreEqual("xpu:0", grpcRequest.Device);
-        CollectionAssert.AreEqual(new[] { "xpu:0", "xpu:1" }, grpcRequest.Devices.ToArray());
-        Assert.AreEqual(.85f, grpcRequest.GpuMemoryUtilization);
-        Assert.IsTrue(grpcRequest.EnableXpuGraph);
+        StringAssert.Contains(exception.Message, "former host-side BF16 MTP patch");
+        Assert.IsNull(host.StartedRequest);
     }
 
-    [TestMethod]
-    public void ToGrpcRequest_WhenGenerationOptionsContainTools_MapsModelsContracts()
+    private sealed class FakeDockerContainerHost : IDockerContainerHost
     {
-        using var parameters = JsonDocument.Parse("{\"type\":\"object\"}");
-        using var choice = JsonDocument.Parse("\"auto\"");
-        var tool = new OpenAiToolDefinition("function", new OpenAiToolFunction("lookup", "Find a value", parameters.RootElement));
-        var options = new ChatGenerationOptions(Seed: 29, Tools: [tool], ToolChoice: choice.RootElement);
+        public DockerContainerRequest? StartedRequest { get; private set; }
+        public bool Stopped { get; private set; }
 
-        var grpcRequest = VllmXpuGrpcMapper.ToGrpcRequest([new ModelChatMessage("user", "hello")], "org/model", options);
+        public Task<DockerContainerHandle> StartAsync(
+            DockerContainerRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            StartedRequest = request;
+            return Task.FromResult(new DockerContainerHandle(
+                "container-id",
+                request.Name,
+                new Uri($"http://127.0.0.1:{request.HostPort}/"),
+                request.StopTimeoutSeconds));
+        }
 
-        Assert.AreEqual(29, grpcRequest.Seed);
-        Assert.AreEqual("lookup", grpcRequest.Tools.Single().Name);
-        Assert.AreEqual("{\"type\":\"object\"}", grpcRequest.Tools.Single().ParametersJson);
-        Assert.AreEqual("\"auto\"", grpcRequest.ToolChoiceJson);
+        public Task<bool> IsRunningAsync(DockerContainerHandle container, CancellationToken cancellationToken = default) =>
+            Task.FromResult(!Stopped);
+
+        public Task StopAsync(DockerContainerHandle container, CancellationToken cancellationToken = default)
+        {
+            Stopped = true;
+            return Task.CompletedTask;
+        }
+
+        public Task<string> ReadLogsAsync(DockerContainerHandle container, CancellationToken cancellationToken = default) =>
+            Task.FromResult(string.Empty);
     }
 
-    [TestMethod]
-    public async Task GenerateAsync_WhenBridgeStreamsDeltas_ReturnsNormalizedResultAndTokens()
+    private sealed class FakeOpenAiHandler(string modelId) : HttpMessageHandler
     {
-        using var session = new VllmXpuChatSession(
-            (_, cancellationToken) => StreamResponses(cancellationToken),
-            "org/model");
-        var deltas = new List<string>();
+        public Uri? RequestUri { get; private set; }
+        public Uri? ChatRequestUri { get; private set; }
 
-        var result = await session.GenerateAsync(
-            [new ModelChatMessage("user", "hello")],
-            new ChatGenerationOptions(),
-            delta =>
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestUri = request.RequestUri;
+            if (request.RequestUri?.AbsolutePath == "/v1/models")
             {
-                deltas.Add(delta);
-                return Task.CompletedTask;
-            },
-            CancellationToken.None);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        data = new[] { new { id = modelId } }
+                    }))
+                });
+            }
 
-        Assert.AreEqual("Hello there", result.Text);
-        Assert.AreEqual(4, result.TokenCount);
-        Assert.AreEqual(11, result.PromptTokenCount);
-        Assert.AreEqual(20d, result.TokensPerSecond);
-        Assert.AreEqual("Hello", deltas[0]);
-        Assert.AreEqual(" there", deltas[1]);
-    }
+            if (request.RequestUri?.AbsolutePath == "/v1/chat/completions")
+            {
+                ChatRequestUri = request.RequestUri;
+                const string stream =
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"container response\"},\"finish_reason\":null}]}\n\n" +
+                    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+                    "data: [DONE]\n\n";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(stream, Encoding.UTF8, "text/event-stream")
+                });
+            }
 
-    [TestMethod]
-    public async Task GenerateAsync_WhenRuntimeStopsDuringUnavailableStream_ReportsExpectedInterruption()
-    {
-        var streamStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowUnavailable = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var session = new VllmXpuChatSession(
-            (_, cancellationToken) => StreamUnavailable(streamStarted, allowUnavailable, cancellationToken),
-            "org/model");
-        var generation = session.GenerateAsync(
-            [new ModelChatMessage("user", "hello")],
-            new ChatGenerationOptions(),
-            null,
-            CancellationToken.None);
-
-        await streamStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        session.Dispose();
-        allowUnavailable.TrySetResult(true);
-
-        var exception = await Assert.ThrowsExactlyAsync<BackendRuntimeStoppingException>(() => generation);
-        Assert.IsInstanceOfType<RpcException>(exception.InnerException, out var rpcException);
-        Assert.AreEqual(StatusCode.Unavailable, rpcException.StatusCode);
-    }
-
-    private static async IAsyncEnumerable<GrpcGenerateResponse> StreamResponses(
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        yield return new GrpcGenerateResponse { Delta = "Hello", GeneratedTokens = 2, PromptTokens = 11 };
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        yield return new GrpcGenerateResponse { Delta = " there", Finished = true, GeneratedTokens = 4, PromptTokens = 11, TokensPerSecond = 20 };
-    }
-
-    private static async IAsyncEnumerable<GrpcGenerateResponse> StreamUnavailable(
-        TaskCompletionSource<bool> streamStarted,
-        TaskCompletionSource<bool> allowUnavailable,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        streamStarted.TrySetResult(true);
-        yield return new GrpcGenerateResponse();
-        await allowUnavailable.Task.ConfigureAwait(false);
-        throw new RpcException(new Status(StatusCode.Unavailable, "Connection refused."));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
     }
 }

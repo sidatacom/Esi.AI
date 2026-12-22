@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Esi.AI.Backend.Abstractions;
 using Esi.AI.Core.ModelLoading;
 using Esi.AI.Models;
 using Esi.AI.Studio.Controllers;
@@ -19,7 +20,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task ListModels_WhenNoModelLoaded_ReturnsOpenAiModelList()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
 
         var result = await controller.ListModels(CancellationToken.None);
@@ -33,7 +34,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task ListModels_WhenRequestIsCanceled_ReturnsEmptyResult()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var controller = CreateController(runtime, new CanceledLocalModelCatalog());
@@ -46,7 +47,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task ListModels_WhenOperationIsCanceledWithoutCallerCancellation_Propagates()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime, new UnexpectedlyCanceledLocalModelCatalog());
 
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => controller.ListModels(CancellationToken.None));
@@ -55,7 +56,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public void GetApplicationModels_WhenNoModelLoaded_ReturnsModelLoadStatus()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
 
         var result = controller.GetApplicationModels();
@@ -69,7 +70,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task LoadLlamaModel_WhenRequestBodyIsMissing_ReturnsBadRequest()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
 
         var result = await controller.LoadLlamaModel(null, CancellationToken.None);
@@ -80,7 +81,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task LoadConfiguredModel_WhenRequestBodyIsMissing_ReturnsBadRequest()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
 
         var result = await controller.LoadConfiguredModel(null, CancellationToken.None);
@@ -91,7 +92,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task UnloadApplicationModel_WhenCallerIsRemote_ReturnsForbidden()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
         controller.HttpContext.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("192.0.2.1");
 
@@ -105,7 +106,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task ListModels_WhenLocalModelsExist_ReturnsEveryModelWithDisplayName()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var models = new[]
         {
             new LocalModelInfo("Qwen 3", "/models/qwen3.gguf", 100, DateTime.UtcNow, ReferenceModelFormat.Gguf),
@@ -152,7 +153,7 @@ public sealed class OpenAiCompatibleControllerTests
             modelLibrary,
             new OpenVinoDiagnosticsService(),
             new OpenVinoDriverInstaller(),
-            new ModelRuntime());
+            new ModelRuntime(new BackendRuntimeResolver([])));
         await dataService.LocalModel_UpdateAsync(new ModelCompatibilityUpdate(
             modelPath,
             Capabilities: new ModelCapabilities(ToolCalling: false, ImageInput: true, Thinking: true)));
@@ -169,7 +170,7 @@ public sealed class OpenAiCompatibleControllerTests
             default,
             ConfigurationBackend.Llama));
 
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime, dataService: dataService);
 
         var result = await controller.ListModels(CancellationToken.None);
@@ -200,9 +201,9 @@ public sealed class OpenAiCompatibleControllerTests
             1,
             BackendConfigurationJson.Serialize(
                 "vllm.cuda12",
-                new PythonInferenceLoadRequest(
+                new VllmLoadRequest(
                     "/models/qwen",
-                    ConfigurationBackend.Vllm,
+                    ConfigurationBackend.Strata,
                     MaxModelLength: 131_072)),
             default,
             default,
@@ -211,6 +212,30 @@ public sealed class OpenAiCompatibleControllerTests
 
         Assert.AreEqual(131_072u, OpenAiCompatibleController.GetModelContextLength(configuration, null));
         Assert.AreEqual(65_536u, OpenAiCompatibleController.GetModelContextLength(configuration, 65_536));
+    }
+
+    [TestMethod]
+    public void GetModelContextLength_StrataProfile_UsesStrataContextConfiguration()
+    {
+        var configuration = new ModelConfiguration(
+            Guid.NewGuid(),
+            "Qwen4 Strata",
+            null,
+            "/models/qwen4",
+            false,
+            1,
+            BackendConfigurationJson.Serialize(
+                "strata.intel",
+                new StrataLoadRequest("/models/qwen4", ContextSize: 32768)),
+            default,
+            default,
+            ConfigurationBackend.Strata,
+            BackendVariantId: "strata.intel");
+
+        Assert.AreEqual(32768u, OpenAiCompatibleController.GetModelContextLength(configuration, null));
+        var limits = OpenAiCompatibleController.GetModelTokenLimits(configuration, null);
+        Assert.AreEqual(16384u, limits.MaxInputTokens);
+        Assert.AreEqual(16384u, limits.MaxOutputTokens);
     }
 
     [TestMethod]
@@ -225,7 +250,7 @@ public sealed class OpenAiCompatibleControllerTests
             1,
             BackendConfigurationJson.Serialize(
                 "vllm.cuda12",
-                new PythonInferenceLoadRequest(
+                new VllmLoadRequest(
                     "/models/qwen",
                     ConfigurationBackend.Vllm,
                     MaxModelLength: 131_072,
@@ -268,30 +293,6 @@ public sealed class OpenAiCompatibleControllerTests
         Assert.AreEqual(131_072u, document.RootElement.GetProperty("context_length").GetUInt32());
         Assert.AreEqual(65_536u, document.RootElement.GetProperty("max_input_tokens").GetUInt32());
         Assert.AreEqual(65_536u, document.RootElement.GetProperty("max_output_tokens").GetUInt32());
-    }
-
-    [TestMethod]
-    public void ToOpenVinoOptions_WhenTemperatureIsZero_DisablesSampling()
-    {
-        var options = OpenAiCompatibleBackendMiddleware.ToOpenVinoOptions(new ChatGenerationOptions(Temperature: 0));
-
-        Assert.IsFalse(options.DoSample);
-    }
-
-    [TestMethod]
-    public void ToOpenVinoOptions_WhenTemperatureIsPositive_EnablesSampling()
-    {
-        var options = OpenAiCompatibleBackendMiddleware.ToOpenVinoOptions(new ChatGenerationOptions(Temperature: .7f));
-
-        Assert.IsTrue(options.DoSample);
-    }
-
-    [TestMethod]
-    public void ToOpenVinoOptions_WhenReasoningEffortIsProvided_PreservesIt()
-    {
-        var options = OpenAiCompatibleBackendMiddleware.ToOpenVinoOptions(new ChatGenerationOptions(ReasoningEffort: "high"));
-
-        Assert.AreEqual("high", options.ReasoningEffort);
     }
 
     [TestMethod]
@@ -349,7 +350,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task CreateChatCompletion_WhenReasoningEffortIsUnsupported_ReturnsBadRequest()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
         var request = new OpenAiChatRequest(
             null,
@@ -366,7 +367,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task CreateChatCompletion_WhenMessagesAreEmpty_ReturnsBadRequest()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
 
         var result = await controller.CreateChatCompletion(
@@ -380,7 +381,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task CreateChatCompletion_WhenNoModelIsLoaded_ReturnsServiceUnavailable()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
 
         var result = await controller.CreateChatCompletion(
@@ -394,7 +395,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task CreateChatCompletion_WhenCommonSamplingOptionsAreProvided_ReachesRuntime()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
         var request = new OpenAiChatRequest(
             null,
@@ -415,7 +416,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task CreateChatCompletion_WhenLocalToolIsRequestedAndNoModelIsLoaded_ReturnsServiceUnavailable()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
         var request = new OpenAiChatRequest(
             null,
@@ -432,7 +433,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public async Task CreateChatCompletion_WhenLocalContentIsMultimodalAndNoModelIsLoaded_ReturnsServiceUnavailable()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var controller = CreateController(runtime);
         using var document = JsonDocument.Parse("[{\"type\":\"text\",\"text\":\"Hello\"}]");
         var request = new OpenAiChatRequest(
@@ -460,31 +461,22 @@ public sealed class OpenAiCompatibleControllerTests
     }
 
     [TestMethod]
-    public void MultimodalChat_WhenPictureFileIsProvided_CreatesOpenVinoImageTensor()
+    public void MultimodalChat_WhenPictureFileIsProvided_PreservesOrderedImageContent()
     {
-        OpenVinoModelLoader.InitializeRuntime();
         var imageData = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "test-chat-with-picture.png"));
         var dataUrl = $"data:image/png;base64,{Convert.ToBase64String(imageData)}";
         using var document = JsonDocument.Parse($"[{{\"type\":\"text\",\"text\":\"Describe the image\"}},{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"{dataUrl}\"}}}}]");
 
         var message = OpenAiCompatibleBackendMiddleware.ParseMessage(new OpenAiChatMessage("user", document.RootElement.Clone()));
-        var tensors = OpenVinoImageTensorFactory.Create([message]);
 
-        try
-        {
-            Assert.AreEqual("Describe the image", message.Content);
-            Assert.IsNotNull(message.Images);
-            Assert.AreEqual(1, message.Images.Count);
-            Assert.AreEqual(1, tensors.Length);
-            using var shape = tensors[0].Shape;
-            CollectionAssert.AreEqual(new long[] { 1, 240, 495, 3 }, shape.get_dims());
-            Assert.AreEqual(240 * 495 * 3, tensors[0].GetData<byte>(240 * 495 * 3).Length);
-        }
-        finally
-        {
-            foreach (var tensor in tensors)
-                tensor.Dispose();
-        }
+        Assert.AreEqual("Describe the image", message.Content);
+        Assert.IsNotNull(message.Images);
+        Assert.AreEqual(1, message.Images.Count);
+        Assert.AreEqual("image/png", message.Images[0].MediaType);
+        CollectionAssert.AreEqual(imageData, message.Images[0].Data);
+        CollectionAssert.AreEqual(
+            new[] { new ChatMessageContentPart(Text: "Describe the image"), new ChatMessageContentPart(ImageIndex: 0) },
+            message.ContentParts!.ToArray());
     }
 
     [TestMethod]
@@ -574,7 +566,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public void Prepare_WhenVllmRequestsJsonObject_MapsObjectSchema()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model", "vLLM", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         using var responseFormat = JsonDocument.Parse("""{"type":"json_object"}""");
@@ -591,7 +583,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public void Prepare_WhenVllmRequestsJsonSchema_MapsConstrainedSchema()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model", "vLLM", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         using var responseFormat = JsonDocument.Parse(
@@ -616,7 +608,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public void Prepare_WhenVllmRequestsJsonSchemaWithoutObjectSchema_ThrowsArgumentException()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model", "vLLM", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         using var responseFormat = JsonDocument.Parse(
@@ -634,7 +626,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public void Prepare_WhenNonVllmBackendRequestsJsonObject_ThrowsArgumentException()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model", "OpenVINO", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         using var responseFormat = JsonDocument.Parse("""{"type":"json_object"}""");
@@ -651,7 +643,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public void Prepare_WhenToolsAreProvided_PreservesStructuredToolsWithoutPromptInjection()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model.gguf", "OpenVINO", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         var request = new OpenAiChatRequest(null, [new OpenAiChatMessage("user", "Use lookup.")])
@@ -669,7 +661,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public void Prepare_WhenLoadedModelHasVariant_PreservesVariantIdentity()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model.gguf", "CUDA", 0, 4096, 0, 0, [], null, string.Empty,
             new Dictionary<string, float>(), true, [], "llama.cuda12");
@@ -683,7 +675,7 @@ public sealed class OpenAiCompatibleControllerTests
     [TestMethod]
     public void Prepare_WhenManyToolsAreProvided_PreservesEveryToolDefinition()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model.gguf", "vLLM", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         var tools = Enumerable.Range(1, 89)
@@ -706,9 +698,9 @@ public sealed class OpenAiCompatibleControllerTests
     }
 
     [TestMethod]
-    public void Prepare_WhenOpenVinoReceivesManyTools_LimitsToolDefinitionsTo32()
+    public void Prepare_WhenOpenVinoReceivesManyTools_PreservesAllToolDefinitions()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model.gguf", "OpenVINO", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         var tools = Enumerable.Range(1, 89)
@@ -724,15 +716,15 @@ public sealed class OpenAiCompatibleControllerTests
         var normalized = middleware.Prepare(request, status);
 
         Assert.IsNotNull(normalized.Tools);
-        Assert.AreEqual(32, normalized.Tools.Count);
+        Assert.AreEqual(89, normalized.Tools.Count);
         Assert.AreEqual("lookup_1", normalized.Tools[0].Function.Name);
-        Assert.AreEqual("lookup_32", normalized.Tools[31].Function.Name);
+        Assert.AreEqual("lookup_89", normalized.Tools[^1].Function.Name);
     }
 
     [TestMethod]
-    public void Prepare_WhenOpenVinoRequestsHugeOutput_LimitsOutputTokensTo4096()
+    public void Prepare_WhenOpenVinoRequestsHugeOutput_PreservesRequestedOutputLimit()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
         var status = new ModelLoadStatus("/models/model.gguf", "OpenVINO", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         var request = new OpenAiChatRequest(null, [new OpenAiChatMessage("user", "Reply briefly.")])
@@ -742,52 +734,63 @@ public sealed class OpenAiCompatibleControllerTests
 
         var normalized = middleware.Prepare(request, status);
 
-        Assert.AreEqual(4096, normalized.Options.MaxTokens);
+        Assert.AreEqual(65536, normalized.Options.MaxTokens);
     }
 
     [TestMethod]
-    public void Prepare_WhenLlamaBackendReceivesTools_RejectsUnsupportedStructuredContract()
+    public void Prepare_WhenLlamaContainerReceivesTools_PreservesToolDefinitions()
     {
-        using var runtime = new ModelRuntime();
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
         var middleware = new OpenAiCompatibleBackendMiddleware(runtime, new InferenceScheduler());
-        var status = new ModelLoadStatus("/models/model.gguf", "CPU", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
+        var status = new ModelLoadStatus("/models/model.gguf", "Vulkan", 0, 4096, 0, 0, [], null, string.Empty, new Dictionary<string, float>(), true, []);
         var request = new OpenAiChatRequest(null, [new OpenAiChatMessage("user", "Use lookup.")])
         {
             Tools = [new OpenAiToolDefinition("function", new OpenAiToolFunction("lookup"))]
         };
 
-        var exception = Assert.ThrowsException<ArgumentException>(() => middleware.Prepare(request, status));
+        var normalized = middleware.Prepare(request, status);
 
-        StringAssert.Contains(exception.Message, "no native tool-template or tool-parser contract");
+        Assert.AreEqual("lookup", normalized.Tools!.Single().Function.Name);
     }
 
     [TestMethod]
-    public void ResolveOpenVinoTools_WhenSpecificFunctionIsSelected_RestrictsNativeToolContext()
+    public void Prepare_WhenOpenVinoToolsAndSamplingAreProvided_PreservesOpenAiOptions()
     {
-        var tools = new[]
+        using var toolParameters = JsonDocument.Parse("{\"type\":\"object\"}");
+        using var toolChoice = JsonDocument.Parse("{\"type\":\"function\",\"function\":{\"name\":\"lookup\"}}");
+        var tool = new OpenAiToolDefinition(
+            "function",
+            new OpenAiToolFunction("lookup", Parameters: toolParameters.RootElement.Clone()));
+        var request = new OpenAiChatRequest("model", [new OpenAiChatMessage("user", "Use lookup.")])
         {
-            new OpenAiToolDefinition("function", new OpenAiToolFunction("lookup")),
-            new OpenAiToolDefinition("function", new OpenAiToolFunction("forecast"))
+            Temperature = 0,
+            Tools = [tool],
+            ToolChoice = toolChoice.RootElement.Clone()
         };
-        using var document = JsonDocument.Parse("{\"type\":\"function\",\"function\":{\"name\":\"forecast\"}}");
+        var status = new ModelLoadStatus(
+            "/models/model",
+            "OpenVINO",
+            0,
+            0,
+            0,
+            1,
+            [],
+            null,
+            string.Empty,
+            new Dictionary<string, float>(),
+            true,
+            [],
+            "openvino");
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
+        using var scheduler = new InferenceScheduler();
+        var middleware = new OpenAiCompatibleBackendMiddleware(runtime, scheduler);
 
-        var resolved = OpenAiCompatibleBackendMiddleware.ResolveOpenVinoTools(tools, document.RootElement.Clone());
+        var prepared = middleware.Prepare(request, status);
 
-        Assert.AreEqual("forecast", resolved!.Single().Function.Name);
-    }
-
-    [TestMethod]
-    public void ResolveOpenVinoTools_WhenNoneIsSelected_DisablesNativeToolContext()
-    {
-        var tools = new[]
-        {
-            new OpenAiToolDefinition("function", new OpenAiToolFunction("lookup"))
-        };
-        using var document = JsonDocument.Parse("\"none\"");
-
-        var resolved = OpenAiCompatibleBackendMiddleware.ResolveOpenVinoTools(tools, document.RootElement.Clone());
-
-        Assert.IsNull(resolved);
+        Assert.AreEqual(0f, prepared.Options.Temperature);
+        Assert.AreEqual(1, prepared.Tools!.Count);
+        Assert.AreEqual("lookup", prepared.Tools[0].Function.Name);
+        Assert.AreEqual("lookup", prepared.Options.ToolChoice!.Value.GetProperty("function").GetProperty("name").GetString());
     }
 
     private static OpenAiCompatibleController CreateController(

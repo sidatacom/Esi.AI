@@ -40,10 +40,9 @@ public sealed class BackendReferenceChatEndToEndTests
         const string modelPath = "/models/reference";
         var timestamp = DateTime.UtcNow;
         var template = CreateXpuConfigurationTemplate("XPU template", "/models/large-gptq", "xpu:0", ["xpu:0"], timestamp);
-        var loadRequest = new PythonInferenceLoadRequest(
+        var loadRequest = new VllmLoadRequest(
             "/models/large-gptq",
             ConfigurationBackend.Vllm,
-            PythonExecutable: "/venv/bin/python",
             GpuMemoryUtilization: 88,
             MaxModelLength: 131072,
             Device: "xpu:0",
@@ -61,18 +60,17 @@ public sealed class BackendReferenceChatEndToEndTests
         {
             ConfigurationJson = BackendConfigurationJson.Serialize("vllm.xpu", loadRequest, JsonOptions)
         };
-        var serializedRequest = BackendConfigurationJson.Deserialize<PythonInferenceLoadRequest>(
+        var serializedRequest = BackendConfigurationJson.Deserialize<VllmLoadRequest>(
             template.ConfigurationJson, template.BackendVariantId, JsonOptions);
         Assert.IsNotNull(serializedRequest);
         Assert.AreEqual("xpu:0", serializedRequest.Device);
 
         var prepared = PrepareConfigurationTemplateForReferenceModel(template, modelPath);
-        var preparedRequest = BackendConfigurationJson.Deserialize<PythonInferenceLoadRequest>(
+        var preparedRequest = BackendConfigurationJson.Deserialize<VllmLoadRequest>(
             prepared.ConfigurationJson, prepared.BackendVariantId, JsonOptions);
 
         Assert.IsNotNull(preparedRequest);
         Assert.AreEqual(modelPath, preparedRequest.ModelPath);
-        Assert.AreEqual("/venv/bin/python", preparedRequest.PythonExecutable);
         Assert.AreEqual("xpu:0", preparedRequest.Device);
         Assert.AreEqual(2048u, preparedRequest.MaxModelLength);
         Assert.IsNull(preparedRequest.GpuMemoryUtilization);
@@ -236,7 +234,7 @@ public sealed class BackendReferenceChatEndToEndTests
         if (template.Backend != ConfigurationBackend.Vllm)
             return template with { ModelPath = modelPath };
 
-        var loadRequest = JsonSerializer.Deserialize<PythonInferenceLoadRequest>(template.ConfigurationJson, JsonOptions)
+        var loadRequest = JsonSerializer.Deserialize<VllmLoadRequest>(template.ConfigurationJson, JsonOptions)
             ?? throw new InvalidOperationException($"The {template.BackendVariantId} configuration template is empty.");
         return template with
         {
@@ -275,7 +273,7 @@ public sealed class BackendReferenceChatEndToEndTests
     {
         var configurationJson = BackendConfigurationJson.Serialize(
             "vllm.xpu",
-            new PythonInferenceLoadRequest(modelPath, ConfigurationBackend.Vllm, Device: device, Devices: devices),
+            new VllmLoadRequest(modelPath, ConfigurationBackend.Vllm, Device: device, Devices: devices),
             JsonOptions);
         return new ModelConfiguration(
             Guid.NewGuid(),
@@ -299,7 +297,7 @@ public sealed class BackendReferenceChatEndToEndTests
 
         try
         {
-            var loadRequest = BackendConfigurationJson.Deserialize<PythonInferenceLoadRequest>(
+            var loadRequest = BackendConfigurationJson.Deserialize<VllmLoadRequest>(
                 configuration.ConfigurationJson, backendVariantId, JsonOptions);
 
             var configuredDevices = loadRequest.Devices?.Where(device => !string.IsNullOrWhiteSpace(device)).ToArray() ?? [];

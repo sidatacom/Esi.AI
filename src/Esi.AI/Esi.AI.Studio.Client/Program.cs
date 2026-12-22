@@ -23,7 +23,6 @@ builder.Services.AddScoped<IDataService>(services => services.GetRequiredService
 builder.Services.AddScoped<IModelDownloadEvents>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IModelRuntimeEvents>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IBackendRequirementEvents>(services => services.GetRequiredService<SignalRDataService>());
-builder.Services.AddScoped<IBackendRuntimeEvents>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IApplicationSettingsEvents>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IProviderTraceEvents>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IInferenceLogEvents>(services => services.GetRequiredService<SignalRDataService>());
