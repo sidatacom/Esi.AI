@@ -41,7 +41,7 @@ public static class OpenAiSseChatClient
             Stop = request.Options.StopSequences,
             Tools = request.Tools,
             ToolChoice = request.Options.ToolChoice,
-            ReasoningEffort = request.Options.ReasoningEffort,
+            ReasoningEffort = NormalizeReasoningEffort(request.Options.ReasoningEffort),
             ResponseFormat = string.IsNullOrWhiteSpace(request.Options.StructuredOutputJsonSchema)
                 ? null
                 : JsonSerializer.SerializeToElement(new
@@ -83,6 +83,7 @@ public static class OpenAiSseChatClient
         var tokensPerSecond = 0d;
         var finishReason = "stop";
         var toolCalls = new List<OpenAiToolCall>();
+        var isReasoning = false;
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.Ordinal))
@@ -109,12 +110,40 @@ public static class OpenAiSseChatClient
                 finishReason = finish.GetString() ?? finishReason;
             if (!choice.TryGetProperty("delta", out var delta) || delta.ValueKind != JsonValueKind.Object)
                 continue;
+            if (delta.TryGetProperty("reasoning_content", out var reasoningContent) &&
+                reasoningContent.ValueKind == JsonValueKind.String)
+            {
+                var value = reasoningContent.GetString();
+                if (!string.IsNullOrEmpty(value))
+                {
+                    firstTokenMs ??= stopwatch.Elapsed.TotalMilliseconds;
+                    if (!isReasoning)
+                    {
+                        isReasoning = true;
+                        text.Append("<think>");
+                        if (onToken is not null)
+                            await onToken("<think>").ConfigureAwait(false);
+                    }
+
+                    text.Append(value);
+                    if (onToken is not null)
+                        await onToken(value).ConfigureAwait(false);
+                }
+            }
             if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
             {
                 var value = content.GetString();
                 if (!string.IsNullOrEmpty(value))
                 {
                     firstTokenMs ??= stopwatch.Elapsed.TotalMilliseconds;
+                    if (isReasoning)
+                    {
+                        isReasoning = false;
+                        text.Append("</think>");
+                        if (onToken is not null)
+                            await onToken("</think>").ConfigureAwait(false);
+                    }
+
                     text.Append(value);
                     if (onToken is not null)
                         await onToken(value).ConfigureAwait(false);
@@ -132,9 +161,20 @@ public static class OpenAiSseChatClient
             }
         }
 
+        if (isReasoning)
+        {
+            text.Append("</think>");
+            if (onToken is not null)
+                await onToken("</think>").ConfigureAwait(false);
+        }
         stopwatch.Stop();
         if (text.Length == 0 && toolCalls.Count == 0)
             throw new InvalidOperationException("The OpenAI backend returned an empty answer.");
+        double? decodeDurationMs = firstTokenMs is double firstToken
+            ? Math.Max(0, stopwatch.Elapsed.TotalMilliseconds - firstToken)
+            : null;
+        if (tokensPerSecond <= 0 && tokenCount > 0 && decodeDurationMs is > 0)
+            tokensPerSecond = tokenCount / (decodeDurationMs.Value / 1000d);
         return new GenerationResult(
             text.ToString(),
             tokenCount,
@@ -143,7 +183,9 @@ public static class OpenAiSseChatClient
             promptTokenCount,
             toolCalls.Count > 0 ? "tool_calls" : finishReason,
             toolCalls.Count == 0 ? null : toolCalls,
-            firstTokenMs);
+            firstTokenMs,
+            firstTokenMs,
+            decodeDurationMs);
     }
 
     private static int ReadInt32(JsonElement element, string propertyName) =>
@@ -151,4 +193,9 @@ public static class OpenAiSseChatClient
 
     private static double? ReadDouble(JsonElement element, string propertyName) =>
         element.TryGetProperty(propertyName, out var value) && value.TryGetDouble(out var result) ? result : null;
+
+    private static string? NormalizeReasoningEffort(string? reasoningEffort) =>
+        string.Equals(reasoningEffort, "none", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : reasoningEffort;
 }

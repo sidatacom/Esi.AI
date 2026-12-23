@@ -242,7 +242,16 @@ public sealed class DataService(
             var displayName = string.IsNullOrWhiteSpace(entity.HuggingFaceModelId)
                 ? model.Name
                 : entity.HuggingFaceModelId;
-            result.Add(new LocalModel(displayName, model.Path, model.SizeInBytes, model.LastWriteTimeUtc, model.Format, compatibleBackends, entity.HuggingFaceModelId, capabilities));
+            result.Add(new LocalModel(
+                displayName,
+                model.Path,
+                model.SizeInBytes,
+                model.LastWriteTimeUtc,
+                model.Format,
+                compatibleBackends,
+                entity.HuggingFaceModelId,
+                capabilities,
+                model.Files));
         }
 
         if (db.ChangeTracker.HasChanges())
@@ -486,7 +495,13 @@ public sealed class DataService(
             .Where(model => !IsPathReferenced(model.Path, referencedPaths))
             .Where(model => !IsPathReferenced(model.Path, protectedRuntimePaths))
             .Where(model => !IsPathReferenced(model.Path, activeDownloadPaths))
-            .Select(model => new LocalModel(model.Name, model.Path, model.SizeInBytes, model.LastWriteTimeUtc, model.Format))
+            .Select(model => new LocalModel(
+                model.Name,
+                model.Path,
+                model.SizeInBytes,
+                model.LastWriteTimeUtc,
+                model.Format,
+                Files: model.Files))
             .ToArray();
 
         return (directoryPath, candidates);
@@ -1134,7 +1149,16 @@ public sealed class DataService(
         var models = await db.Models.AsNoTracking()
             .OrderBy(model => model.Name)
             .ToArrayAsync(cancellationToken);
-        return models.Select(ToModel).ToArray();
+        var storedModels = models.Select(ToModel).ToArray();
+        var scannedModels = await localModelCatalog.ScanLocalModelsAsync(cancellationToken);
+        var filesByPath = scannedModels
+            .GroupBy(model => model.Path, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First().Files, StringComparer.OrdinalIgnoreCase);
+        return storedModels
+            .Select(model => filesByPath.TryGetValue(model.Path, out var files)
+                ? model with { Files = files }
+                : model)
+            .ToArray();
     }
 
     /// <summary>Synchronizes and returns internal models together with persisted load configurations.</summary>
@@ -1173,6 +1197,7 @@ public sealed class DataService(
         EnsureSupportedBackend(configuration.Backend);
         if (!string.Equals(Path.GetFullPath(model.Path), Path.GetFullPath(configuration.ModelPath), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The selected model configuration does not belong to the selected model.");
+        await SetModelConfigurationAsync(model.Path, configuration.Id, CancellationToken.None);
 
         var loadedStatus = GetLoadedConfigurationStatus(configuration);
         if (loadedStatus is not null)
@@ -1183,7 +1208,11 @@ public sealed class DataService(
             var backendConfiguration = configuration.Backend switch
             {
                 ConfigurationBackend.Llama => JsonSerializer.SerializeToElement(
-                    DeserializeConfiguration<LoadModelRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path }, ConfigurationJsonOptions),
+                    DeserializeConfiguration<LoadModelRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with
+                    {
+                        ModelPath = model.Path,
+                        ModelFiles = model.Files
+                    }, ConfigurationJsonOptions),
                 ConfigurationBackend.OpenVino => JsonSerializer.SerializeToElement(
                     DeserializeConfiguration<OpenVinoLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path }, ConfigurationJsonOptions),
                 ConfigurationBackend.Strata when configuration.BackendVariantId == "strata.intel" =>
@@ -1207,7 +1236,11 @@ public sealed class DataService(
         switch (configuration.Backend)
         {
             case ConfigurationBackend.Llama:
-                await LoadModelAsync(DeserializeConfiguration<LoadModelRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path }, CancellationToken.None);
+                await LoadModelAsync(DeserializeConfiguration<LoadModelRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with
+                {
+                    ModelPath = model.Path,
+                    ModelFiles = model.Files
+                }, CancellationToken.None);
                 break;
             case ConfigurationBackend.OpenVino:
                 await modelRuntime.LoadAsync(DeserializeConfiguration<OpenVinoLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path }, CancellationToken.None);
@@ -1320,7 +1353,12 @@ public sealed class DataService(
         {
             var models = await LocalModel_ReadCoreAsync(cancellationToken);
             var discoveredModels = models.Select(model => new Model(
-                Guid.Empty, model.Name, model.Path, model.SizeInBytes, model.LastWriteTimeUtc)).ToArray();
+                Guid.Empty,
+                model.Name,
+                model.Path,
+                model.SizeInBytes,
+                model.LastWriteTimeUtc,
+                Files: model.Files)).ToArray();
             if (discoveredModels.Length == 0)
                 return await Model_ReadAsync(cancellationToken);
 

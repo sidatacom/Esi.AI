@@ -49,6 +49,12 @@ base checkpoint revision and retain it for the complete comparison. A different
 revision or derivative is a new benchmark, not another row in the same result
 table.
 
+The current vLLM Qwen4 artifact is the AutoRound INT4 derivative
+`Pilcothink/Qwen4-35B-A3B-int4-AutoRound`, sourced from revision `c06f0c1`.
+It is a benchmark artifact, not the shared small reference model and not the
+uncensored production model. Its required XPU runtime must explicitly support
+`qwen4_moe`.
+
 As in the reference tier, each backend may use a different physical format.
 The accepted benchmark artifacts must:
 
