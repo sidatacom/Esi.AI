@@ -51,3 +51,10 @@ OpenAI-compatible HTTP endpoint. This verifies parameter mapping, loopback
 binding, authentication, readiness, streamed responses, and cleanup without
 pulling multi-gigabyte images or model weights. A live inference run still
 requires the matching Docker image, model artifact, host driver, and accelerator.
+
+Live backend validation and benchmark selection follow the
+[backend model policy](../models/reference-models.md). Every active backend
+first receives the same small reference checkpoint in its required physical
+format. The subsequent backend benchmark uses one pinned Qwen4 base family
+with comparable artifacts. Only after the quality/speed winner is established
+is an uncensored model selected for that winning backend.

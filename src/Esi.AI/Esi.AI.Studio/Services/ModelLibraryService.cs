@@ -997,7 +997,13 @@ public sealed class ModelLibraryService : ILocalModelCatalog, IModelDirectoryCat
     {
         var download = new DownloadStatus(status.Id, status.ModelId, status.FileName, status.DestinationPath,
             status.BytesDownloaded, status.TotalBytes, status.Completed, status.Error, status.Paused, status.Queued, status.Files);
-        var models = localModels?.Select(model => new LocalModel(model.Name, model.Path, model.SizeInBytes, model.LastWriteTimeUtc, model.Format)).ToArray();
+        var models = localModels?.Select(model => new LocalModel(
+            model.Name,
+            model.Path,
+            model.SizeInBytes,
+            model.LastWriteTimeUtc,
+            model.Format,
+            Files: model.Files)).ToArray();
         return hubContext.Clients.All.SendAsync(eventName, new ModelDownloadUpdate(download, models, cancelled));
     }
 

@@ -74,6 +74,7 @@ public sealed class ModelMetadataSeeder(
             ImageInput: false,
             AgentMode: true,
             Thinking: true);
+        var benchmarkQwen4Gguf = ResolveCompleteQwen4Gguf(modelRoot);
 
         return
         [
@@ -107,12 +108,36 @@ public sealed class ModelMetadataSeeder(
                 [ConfigurationBackend.Strata],
                 qwen4,
                 now),
-            new("/home/llm/models/development/Qwen4-35B-A3B-abliterated-UD-IQ4_XS/UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+            new(benchmarkQwen4Gguf,
                 "unsloth/Qwen4-35B-A3B-GGUF",
                 [ConfigurationBackend.Llama, ConfigurationBackend.Vllm],
                 qwen4,
                 now)
         ];
+    }
+
+    private static string ResolveCompleteQwen4Gguf(string modelRoot)
+    {
+        var candidates = new[]
+        {
+            Path.Combine(modelRoot, "UD-IQ4_XS", "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"),
+            "/mnt/synology-backup/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+            "/home/llm/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+            Path.Combine(modelRoot, "development", "Qwen4-35B-A3B-abliterated-UD-IQ4_XS", "UD-IQ4_XS", "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf")
+        };
+        foreach (var candidate in candidates)
+        {
+            var secondShard = candidate.Replace(
+                "00001-of-00002.gguf",
+                "00002-of-00002.gguf",
+                StringComparison.OrdinalIgnoreCase);
+            if (File.Exists(candidate) && File.Exists(secondShard) &&
+                new FileInfo(candidate).Length > 0 &&
+                new FileInfo(secondShard).Length > 0)
+                return candidate;
+        }
+
+        return candidates[0];
     }
 
     private sealed record ModelMetadataSeed(

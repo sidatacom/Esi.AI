@@ -8,7 +8,8 @@ public sealed record LocalModel(
     ReferenceModelFormat Format = ReferenceModelFormat.Gguf,
     IReadOnlyList<ConfigurationBackend>? CompatibleBackends = null,
     string? HuggingFaceModelId = null,
-    ModelCapabilities? Capabilities = null);
+    ModelCapabilities? Capabilities = null,
+    IReadOnlyList<string>? Files = null);
 
 public sealed record HuggingFaceModel(
     string Id,

@@ -55,6 +55,15 @@ public abstract class VllmDockerBackendRuntime : DockerOpenAiBackendRuntime
                 "The pinned upstream vLLM XPU image does not include Esi.AI's former host-side BF16 MTP patch.");
 
         var model = ResolveModel(request.ModelPath);
+        if (usesXpu && TryResolveXeServeModel(model.HostPath, out var xeServeModelDirectory, out var xeServePleFile))
+        {
+            return CreateXeServeLaunch(
+                xeServeModelDirectory,
+                xeServePleFile,
+                configuration,
+                devices,
+                hostPort);
+        }
         var cacheDirectory = ResolveCacheDirectory(configuration.CacheDirectory);
         var volumes = new List<DockerVolumeMount>
         {
@@ -155,7 +164,9 @@ public abstract class VllmDockerBackendRuntime : DockerOpenAiBackendRuntime
                 throw new ArgumentOutOfRangeException(nameof(request), "Maximum model length must be positive.");
             if (configuration.TensorParallelSize < 1)
                 throw new ArgumentOutOfRangeException(nameof(request), "Tensor parallel size must be at least one.");
-            var safetensorsLoadStrategy = configuration.SafetensorsLoadStrategy.Trim();
+            var safetensorsLoadStrategy = string.IsNullOrWhiteSpace(configuration.SafetensorsLoadStrategy)
+                ? string.Empty
+                : configuration.SafetensorsLoadStrategy.Trim();
             if (safetensorsLoadStrategy.Length > 0 &&
                 !new[] { "eager", "lazy", "prefetch", "torchao" }.Contains(
                     safetensorsLoadStrategy,
@@ -191,6 +202,88 @@ public abstract class VllmDockerBackendRuntime : DockerOpenAiBackendRuntime
         {
             throw new ArgumentException("The vLLM configuration is invalid.", nameof(request), exception);
         }
+    }
+
+    private DockerBackendLaunch CreateXeServeLaunch(
+        string modelDirectory,
+        string pleFile,
+        VllmLoadRequest configuration,
+        IReadOnlyList<string> devices,
+        int hostPort)
+    {
+        var statusDevices = devices.Select(device => new DeviceStatus(
+            device,
+            "Intel XPU",
+            0,
+            null,
+            "Intel",
+            "XeServe native XPU")).ToArray();
+        var modelSize = Directory.EnumerateFiles(modelDirectory, "*", SearchOption.AllDirectories)
+            .Aggregate(0UL, (total, file) => checked(total + (ulong)new FileInfo(file).Length));
+        var pleSize = (ulong)new FileInfo(pleFile).Length;
+        var arguments = new[]
+        {
+            "serve",
+            "--model", "/models",
+            "--ngram-table", "/ngram/ngram_int8_row128.bin",
+            "--host", "0.0.0.0",
+            "--port", ContainerPort.ToString(CultureInfo.InvariantCulture),
+            "--no-vision",
+            "--reasoning-effort", "off"
+        };
+        var containerRequest = new DockerContainerRequest(
+            $"esi-ai-xe-serve-{Guid.NewGuid():N}",
+            "ghcr.io/sergiiob/xe-serve:v0.9.0",
+            hostPort,
+            ContainerPort,
+            arguments,
+            new[]
+            {
+                new DockerVolumeMount(modelDirectory, "/models", ReadOnly: true),
+                new DockerVolumeMount(pleFile, "/ngram/ngram_int8_row128.bin", ReadOnly: true)
+            },
+            CreateXpuDeviceMappings(),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            IpcMode: "host",
+            Privileged: true,
+            SharedMemorySize: "16g",
+            MemlockUnlimited: true,
+            StopTimeoutSeconds: 120);
+        return new DockerBackendLaunch(
+            containerRequest,
+            "models",
+            modelDirectory,
+            checked(modelSize + pleSize),
+            configuration.MaxModelLength,
+            0,
+            statusDevices,
+            new Dictionary<string, float>(),
+            SupportsImageInput: false,
+            StartupTimeout: configuration.StartupTimeout);
+    }
+
+    private static bool TryResolveXeServeModel(string? modelPath, out string modelDirectory, out string pleFile)
+    {
+        modelDirectory = string.Empty;
+        pleFile = string.Empty;
+        if (string.IsNullOrWhiteSpace(modelPath) || !Directory.Exists(modelPath))
+            return false;
+
+        modelDirectory = Path.GetFullPath(modelPath);
+        if (!File.Exists(Path.Combine(modelDirectory, "tensor_sha256_manifest.json")) &&
+            !Directory.EnumerateFiles(modelDirectory, "*.safetensors", SearchOption.TopDirectoryOnly).Any())
+            return false;
+
+        var candidates = new[]
+        {
+            Path.Combine(modelDirectory, "ngram_int8_row128.bin"),
+            "/mnt/synology-backup/models/native/Qwen4-35B-A3B-PLE/ngram_int8_row128.bin"
+        };
+        pleFile = candidates.FirstOrDefault(File.Exists) ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(pleFile))
+            throw new InvalidOperationException(
+                "The native XeBit Qwen4 model requires ngram_int8_row128.bin from the PLE table.");
+        return true;
     }
 
     internal static IReadOnlyList<string> ResolveDevices(VllmLoadRequest configuration, bool usesXpu)

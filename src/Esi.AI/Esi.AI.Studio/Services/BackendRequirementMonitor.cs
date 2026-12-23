@@ -171,28 +171,37 @@ public sealed class BackendRequirementMonitor : BackgroundService, IBackendRequi
 
         await PublishAsync(entries, true, cancellationToken).ConfigureAwait(false);
 
-        foreach (var backendId in requestedBackendIds)
+        var routeTasks = requestedBackendIds
+            .SelectMany(backendId => Routes.Where(route =>
+                route.BackendId.Equals(backendId, StringComparison.OrdinalIgnoreCase)))
+            .Select(DiagnoseRouteSafelyAsync)
+            .ToList();
+        while (routeTasks.Count > 0)
         {
-            foreach (var route in Routes.Where(route => route.BackendId.Equals(backendId, StringComparison.OrdinalIgnoreCase)))
-            {
-                try
-                {
-                    entries.Add(await DiagnoseRouteAsync(route, cancellationToken).ConfigureAwait(false));
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    entries.Add(CreateFailedSnapshot(route, exception));
-                }
+            var completedTask = await Task.WhenAny(routeTasks).ConfigureAwait(false);
+            routeTasks.Remove(completedTask);
+            entries.Add(await completedTask.ConfigureAwait(false));
 
-                await PublishAsync(entries, true, cancellationToken).ConfigureAwait(false);
-            }
+            await PublishAsync(entries, true, cancellationToken).ConfigureAwait(false);
         }
 
         await PublishAsync(entries, false, cancellationToken).ConfigureAwait(false);
+
+        async Task<BackendRequirementSnapshot> DiagnoseRouteSafelyAsync(BackendRoute route)
+        {
+            try
+            {
+                return await DiagnoseRouteAsync(route, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                return CreateFailedSnapshot(route, exception);
+            }
+        }
     }
 
     private async Task<BackendRequirementSnapshot> DiagnoseRouteAsync(BackendRoute route, CancellationToken cancellationToken)

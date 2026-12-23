@@ -3,6 +3,7 @@
 @implements IAsyncDisposable
 
 @using System.Text.Json
+@using System.Text.RegularExpressions
 @using Esi.AI.Models
 @using Esi.AI.Studio.Client.State
 @inject IDataService DataService
@@ -43,7 +44,7 @@
                         <span class="loaded-model-state-dot"></span>
                     </div>
                     <div class="loaded-model-copy">
-                        <strong>@Path.GetFileName(model.ModelPath)</strong>
+                        <strong>@GetLoadedModelDisplayName(model.ModelPath)</strong>
                         <span>@(model.IsLoading ? $"Loading on {model.Runtime}..." : IsFailedModelLoad(model) ? "Model load failed." : FormatLoadedModelSummary(model))</span>
                         @if (configurationId is Guid savedConfigurationId)
                         {
@@ -1372,7 +1373,7 @@ else if (activeBackend == BackendTab.OpenVino)
         BackendTab.LlamaCuda12 => "ghcr.io/ggml-org/llama.cpp:server-cuda",
         BackendTab.LlamaSycl => "ghcr.io/ggml-org/llama.cpp:server-intel",
         BackendTab.LlamaVulkan => "ghcr.io/ggml-org/llama.cpp:server-vulkan",
-        BackendTab.OpenVino => "openvino/model_server:latest-gpu",
+        BackendTab.OpenVino => "openvino/model_server:weekly@sha256:c2ef0467",
         BackendTab.VllmCuda12 => "vllm/vllm-openai:v0.28.0",
         BackendTab.VllmXpu => "vllm/vllm-openai-xpu:v0.28.0",
         BackendTab.StrataIntel when string.Equals(pythonForm.Strata.Get<string>("backend"), "nvidia", StringComparison.OrdinalIgnoreCase) =>
@@ -2706,6 +2707,17 @@ else if (activeBackend == BackendTab.OpenVino)
     }
 
     private static string FormatBytes(ulong bytes) => $"{bytes / 1024d / 1024d / 1024d:F2} GiB";
+    private static string GetLoadedModelDisplayName(string modelPath)
+    {
+        var fileName = Path.GetFileName(modelPath);
+        var splitMatch = Regex.Match(
+            fileName,
+            @"^(?<base>.+)-\d{5}-of-\d{5}\.gguf$",
+            RegexOptions.IgnoreCase);
+        return splitMatch.Success
+            ? splitMatch.Groups["base"].Value + ".gguf"
+            : fileName;
+    }
 
     private static string FormatMemory(double? memoryMiB) => memoryMiB is null ? "- VRAM" : $"{memoryMiB.Value:F2} MiB VRAM";
 
@@ -3645,8 +3657,10 @@ else if (activeBackend == BackendTab.OpenVino)
     {
         llamaState.ModelPath = settings.ModelPath;
         llamaState.MmprojPath = settings.MmprojPath;
-        llamaState.Backend = settings.Backend;
-        llamaState.GpuLayerCount = GetDefaultGpuLayerCount(settings.Backend, settings.GpuLayerCount);
+        llamaState.Backend = IsLlamaBackendTab(activeBackend)
+            ? GetLlamaBackendName(activeBackend)
+            : settings.Backend;
+        llamaState.GpuLayerCount = GetDefaultGpuLayerCount(llamaState.Backend, settings.GpuLayerCount);
         llamaState.ContextSize = settings.ContextSize;
         llamaAdvancedState.Load(settings.Advanced ?? new LlamaAdvancedSettings());
         llamaState.BackendDevices.Clear();

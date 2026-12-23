@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using Esi.AI.Backend.Abstractions;
 using Esi.AI.Models;
@@ -111,7 +112,8 @@ public abstract class LlamaDockerRuntime : DockerOpenAiBackendRuntime
 
         var modelDirectory = Path.GetDirectoryName(modelPath)
             ?? throw new ArgumentException("The LLama model path has no parent directory.", nameof(request));
-        var modelId = Path.GetFileNameWithoutExtension(modelPath);
+        var modelId = ResolveGgufModelId(modelPath);
+        ResolveCompleteGgufSet(modelPath, configuration.ModelFiles);
         var modelContainerPath = $"/models/{Path.GetFileName(modelPath)}";
         var arguments = new List<string>
         {
@@ -144,8 +146,8 @@ public abstract class LlamaDockerRuntime : DockerOpenAiBackendRuntime
         AddSwitch(arguments, advanced.OpOffload, "--op-offload", "--no-op-offload");
         AddSwitch(arguments, advanced.SwaFull, "--swa-full", string.Empty);
         AddSwitch(arguments, advanced.KVUnified, "--kv-unified", "--no-kv-unified");
-        AddOption(arguments, "--cache-type-k", advanced.TypeK);
-        AddOption(arguments, "--cache-type-v", advanced.TypeV);
+        AddOption(arguments, "--cache-type-k", NormalizeLlamaCacheType(advanced.TypeK));
+        AddOption(arguments, "--cache-type-v", NormalizeLlamaCacheType(advanced.TypeV));
         AddOption(arguments, "--pooling", ResolvePoolingType(advanced.PoolingType));
         AddSwitch(arguments, advanced.CheckTensors, "--check-tensors");
         AddOption(arguments, "--moe-cache-mib", advanced.MoeCacheSize.ToString(CultureInfo.InvariantCulture));
@@ -211,6 +213,59 @@ public abstract class LlamaDockerRuntime : DockerOpenAiBackendRuntime
             mmprojPath is not null && Descriptor.Id == "llama.vulkan");
     }
 
+    private static string ResolveGgufModelId(string modelPath)
+    {
+        var splitMatch = Regex.Match(
+            Path.GetFileName(modelPath),
+            @"^(?<base>.+)-\d{5}-of-\d{5}\.gguf$",
+            RegexOptions.IgnoreCase);
+        return splitMatch.Success
+            ? splitMatch.Groups["base"].Value
+            : Path.GetFileNameWithoutExtension(modelPath);
+    }
+
+    private static void ResolveCompleteGgufSet(string modelPath, IReadOnlyList<string>? modelFiles)
+    {
+        var splitMatch = Regex.Match(
+            Path.GetFileName(modelPath),
+            @"^(?<base>.+)-(?<index>\d{5})-of-(?<total>\d{5})\.gguf$",
+            RegexOptions.IgnoreCase);
+        if (!splitMatch.Success)
+            return;
+
+        var baseName = splitMatch.Groups["base"].Value;
+        var declaredTotal = int.Parse(splitMatch.Groups["total"].Value);
+        var modelDirectory = Path.GetDirectoryName(modelPath)!;
+        var shardPaths = modelFiles is { Count: > 0 }
+            ? modelFiles
+            : Directory.EnumerateFiles(modelDirectory, "*.gguf", SearchOption.TopDirectoryOnly).ToArray();
+        var shards = shardPaths
+            .Select(path => (Path: path, Match: Regex.Match(
+                Path.GetFileName(path),
+                @"^(?<base>.+)-(?<index>\d{5})-of-(?<total>\d{5})\.gguf$",
+                RegexOptions.IgnoreCase)))
+            .Where(item =>
+                item.Match.Success &&
+                string.Equals(item.Match.Groups["base"].Value, baseName, StringComparison.OrdinalIgnoreCase))
+            .Select(item => (
+                item.Path,
+                Index: int.Parse(item.Match.Groups["index"].Value),
+                Total: int.Parse(item.Match.Groups["total"].Value)))
+            .Where(item => item.Total == declaredTotal)
+            .OrderBy(item => item.Index)
+            .ToArray();
+
+        var isComplete = declaredTotal > 1
+            && shards.Length == declaredTotal
+            && shards.Select(item => item.Index).Distinct().Count() == declaredTotal
+            && shards.Select(item => item.Index).SequenceEqual(
+                Enumerable.Range(1, declaredTotal))
+            && shards.All(item => File.Exists(item.Path) && new FileInfo(item.Path).Length > 0);
+        if (!isComplete)
+            throw new InvalidOperationException(
+                $"The split GGUF model set '{baseName}' is incomplete or has missing shards.");
+    }
+
     private static string? ResolveMmprojPath(LoadModelRequest configuration, string modelDirectory)
     {
         if (!string.IsNullOrWhiteSpace(configuration.MmprojPath))
@@ -230,6 +285,11 @@ public abstract class LlamaDockerRuntime : DockerOpenAiBackendRuntime
                 $"Multiple LLama mmproj files were found in '{modelDirectory}'. Select one explicitly.")
         };
     }
+
+    private static string? NormalizeLlamaCacheType(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? value
+            : value.Trim().ToLowerInvariant();
 
     private IReadOnlyList<DockerDevice> CreateDrmDevices()
     {

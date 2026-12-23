@@ -48,7 +48,12 @@ public sealed class LocalModelScanner : ILocalModelScanner
                     || file.Name.Contains("-PLE-", StringComparison.OrdinalIgnoreCase)
                     || file.Name.Contains("_PLE_", StringComparison.OrdinalIgnoreCase))
                     continue;
+                if (!IsUsableGgufFile(file))
+                    continue;
                 var splitMatch = Regex.Match(file.Name, @"^(?<base>.+)-\d{5}-of-\d{5}\.gguf$", RegexOptions.IgnoreCase);
+                if (!splitMatch.Success &&
+                    Regex.IsMatch(file.Name, @"-\d{5}-of-\d{5}\.gguf$", RegexOptions.IgnoreCase))
+                    continue;
                 if (splitMatch.Success)
                 {
                     var groupKey = Path.Combine(file.DirectoryName!, splitMatch.Groups["base"].Value);
@@ -58,10 +63,16 @@ public sealed class LocalModelScanner : ILocalModelScanner
                         splitGgufGroups.Add(groupKey, group);
                     }
                     group.Add(file);
+                    continue;
                 }
-                else if (!referencedFiles.Contains(file.FullName))
+                if (!referencedFiles.Contains(file.FullName))
                 {
-                    models.TryAdd(file.FullName, new LocalModelInfo(file.Name, file.FullName, file.Length, file.LastWriteTimeUtc));
+                    models.TryAdd(file.FullName, new LocalModelInfo(
+                        file.Name,
+                        file.FullName,
+                        file.Length,
+                        file.LastWriteTimeUtc,
+                        Files: [file.FullName]));
                 }
             }
 
@@ -69,14 +80,44 @@ public sealed class LocalModelScanner : ILocalModelScanner
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var orderedFiles = files
-                    .OrderBy(file => Regex.Match(file.Name, @"-(\d{5})-of-\d{5}\.gguf$", RegexOptions.IgnoreCase).Groups[1].Value)
+                    .Select(file => (File: file, Match: Regex.Match(file.Name, @"-(?<index>\d{5})-of-(?<total>\d{5})\.gguf$", RegexOptions.IgnoreCase)))
+                    .Where(item => item.Match.Success)
+                    .Select(item => (item.File, Index: int.Parse(item.Match.Groups["index"].Value), Total: int.Parse(item.Match.Groups["total"].Value)))
+                    .OrderBy(item => item.Index)
                     .ToList();
-                var firstFile = orderedFiles.First();
+                if (orderedFiles.Count == 0)
+                    continue;
+
+                var declaredTotal = orderedFiles[0].Total;
+                var isCompleteSet = declaredTotal > 1
+                    && orderedFiles.Count == declaredTotal
+                    && orderedFiles.All(item =>
+                        item.Index > 0
+                        && item.Index <= declaredTotal
+                        && item.Total == declaredTotal
+                        && IsUsableGgufFile(item.File))
+                    && orderedFiles.Select(item => item.Index).Distinct().Count() == declaredTotal;
+
+                if (!isCompleteSet)
+                {
+                    foreach (var item in orderedFiles)
+                        referencedFiles.Add(item.File.FullName);
+                    continue;
+                }
+
+                var firstFile = orderedFiles[0].File;
                 var baseName = Regex.Match(firstFile.Name, @"^(?<base>.+)-\d{5}-of-\d{5}\.gguf$", RegexOptions.IgnoreCase).Groups["base"].Value;
-                var totalSize = orderedFiles.Sum(file => file.Length);
-                var lastWriteTime = orderedFiles.Max(file => file.LastWriteTimeUtc);
+                var totalSize = orderedFiles.Sum(item => GetUsableGgufLength(item.File));
+                var lastWriteTime = orderedFiles.Max(item => GetUsableGgufLastWriteTimeUtc(item.File));
                 if (!referencedFiles.Contains(firstFile.FullName))
-                    models.TryAdd(firstFile.FullName, new LocalModelInfo($"{baseName}.gguf", firstFile.FullName, totalSize, lastWriteTime));
+                    models.TryAdd(firstFile.FullName, new LocalModelInfo(
+                        $"{baseName}.gguf",
+                        firstFile.FullName,
+                        totalSize,
+                        lastWriteTime,
+                        Files: orderedFiles.Select(item => item.File.FullName).ToArray()));
+                foreach (var item in orderedFiles)
+                    referencedFiles.Add(item.File.FullName);
             }
 
             foreach (var path in Directory.EnumerateFiles(directory, "*.strata", SearchOption.AllDirectories))
@@ -84,7 +125,13 @@ public sealed class LocalModelScanner : ILocalModelScanner
                 cancellationToken.ThrowIfCancellationRequested();
                 var file = new FileInfo(path);
                 if (!referencedFiles.Contains(file.FullName))
-                    models.TryAdd(file.FullName, new LocalModelInfo(file.Name, file.FullName, file.Length, file.LastWriteTimeUtc, ReferenceModelFormat.Strata));
+                    models.TryAdd(file.FullName, new LocalModelInfo(
+                        file.Name,
+                        file.FullName,
+                        file.Length,
+                        file.LastWriteTimeUtc,
+                        ReferenceModelFormat.Strata,
+                        [file.FullName]));
             }
 
             foreach (var model in ScanOpenVinoModels(directory, cancellationToken))
@@ -101,6 +148,68 @@ public sealed class LocalModelScanner : ILocalModelScanner
         return Task.FromResult(result);
     }
 
+    private static string[] EnumerateUsableModelFiles(string modelDirectory)
+    {
+        return Directory.EnumerateFiles(modelDirectory, "*", SearchOption.AllDirectories)
+            .Where(path =>
+            {
+                if (path.Contains($"{Path.DirectorySeparatorChar}.cache{Path.DirectorySeparatorChar}",
+                    StringComparison.OrdinalIgnoreCase))
+                    return false;
+                var fileName = Path.GetFileName(path);
+                if (fileName.EndsWith(".incomplete", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.EndsWith(".lock", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                try
+                {
+                    return new FileInfo(path).Exists && new FileInfo(path).Length > 0;
+                }
+                catch (IOException)
+                {
+                    return false;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    return false;
+                }
+            })
+            .ToArray();
+    }
+
+    private static bool IsUsableGgufFile(FileInfo file)
+    {
+        if (file.LinkTarget is null)
+            return file.Exists && file.Length > 0;
+
+        var targetPath = Path.IsPathFullyQualified(file.LinkTarget)
+            ? file.LinkTarget
+            : Path.GetFullPath(file.LinkTarget, file.DirectoryName!);
+        return File.Exists(targetPath) && new FileInfo(targetPath).Length > 0;
+    }
+
+    private static long GetUsableGgufLength(FileInfo file)
+    {
+        if (file.LinkTarget is null)
+            return file.Length;
+
+        var targetPath = Path.IsPathFullyQualified(file.LinkTarget)
+            ? file.LinkTarget
+            : Path.GetFullPath(file.LinkTarget, file.DirectoryName!);
+        return new FileInfo(targetPath).Length;
+    }
+
+    private static DateTime GetUsableGgufLastWriteTimeUtc(FileInfo file)
+    {
+        if (file.LinkTarget is null)
+            return file.LastWriteTimeUtc;
+
+        var targetPath = Path.IsPathFullyQualified(file.LinkTarget)
+            ? file.LinkTarget
+            : Path.GetFullPath(file.LinkTarget, file.DirectoryName!);
+        return new FileInfo(targetPath).LastWriteTimeUtc;
+    }
+
     private static IReadOnlyList<LocalModelInfo> ScanOpenVinoModels(string directory, CancellationToken cancellationToken)
     {
         var models = new Dictionary<string, LocalModelInfo>(StringComparer.OrdinalIgnoreCase);
@@ -110,12 +219,18 @@ public sealed class LocalModelScanner : ILocalModelScanner
         {
             cancellationToken.ThrowIfCancellationRequested();
             var modelDirectory = Path.GetDirectoryName(marker)!;
-            var files = Directory.EnumerateFiles(modelDirectory, "*", SearchOption.AllDirectories).ToArray();
+            var files = EnumerateUsableModelFiles(modelDirectory);
             var lastWriteTime = files.Length == 0
                 ? File.GetLastWriteTimeUtc(modelDirectory)
                 : files.Max(File.GetLastWriteTimeUtc);
             var size = files.Sum(path => new FileInfo(path).Length);
-            models[modelDirectory] = new LocalModelInfo(Path.GetFileName(modelDirectory), modelDirectory, size, lastWriteTime, ReferenceModelFormat.OpenVinoIr);
+            models[modelDirectory] = new LocalModelInfo(
+                Path.GetFileName(modelDirectory),
+                modelDirectory,
+                size,
+                lastWriteTime,
+                ReferenceModelFormat.OpenVinoIr,
+                files);
         }
 
         return models.Values.OrderBy(model => model.Name, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -131,12 +246,18 @@ public sealed class LocalModelScanner : ILocalModelScanner
             if (!Directory.EnumerateFiles(modelDirectory, "*.safetensors", SearchOption.AllDirectories).Any())
                 continue;
 
-            var files = Directory.EnumerateFiles(modelDirectory, "*", SearchOption.AllDirectories).ToArray();
+            var files = EnumerateUsableModelFiles(modelDirectory);
             var lastWriteTime = files.Length == 0
                 ? File.GetLastWriteTimeUtc(modelDirectory)
                 : files.Max(File.GetLastWriteTimeUtc);
             var size = files.Sum(path => new FileInfo(path).Length);
-            models[modelDirectory] = new LocalModelInfo(Path.GetFileName(modelDirectory), modelDirectory, size, lastWriteTime, ReferenceModelFormat.Transformers);
+            models[modelDirectory] = new LocalModelInfo(
+                Path.GetFileName(modelDirectory),
+                modelDirectory,
+                size,
+                lastWriteTime,
+                ReferenceModelFormat.Transformers,
+                files);
         }
 
         return models.Values.OrderBy(model => model.Name, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -192,7 +313,8 @@ public sealed class LocalModelScanner : ILocalModelScanner
             string.IsNullOrWhiteSpace(name) ? file.Name : name,
             file.FullName,
             file.Length,
-            file.LastWriteTimeUtc);
+            file.LastWriteTimeUtc,
+            Files: [file.FullName]);
     }
 
     private static void AddReferencedPath(
@@ -238,4 +360,5 @@ public sealed record LocalModelInfo(
     string Path,
     long SizeInBytes,
     DateTime LastWriteTimeUtc,
-    ReferenceModelFormat Format = ReferenceModelFormat.Gguf);
+    ReferenceModelFormat Format = ReferenceModelFormat.Gguf,
+    IReadOnlyList<string>? Files = null);

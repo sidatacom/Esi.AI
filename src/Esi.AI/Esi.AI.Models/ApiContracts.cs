@@ -81,7 +81,8 @@ public sealed record Model(
     string Path,
     long SizeInBytes,
     DateTime LastWriteTimeUtc,
-    Guid? ConfigurationId = null);
+    Guid? ConfigurationId = null,
+    IReadOnlyList<string>? Files = null);
 
 public sealed record ModelConfiguration(
     Guid Id,
@@ -196,7 +197,8 @@ public sealed record LoadModelRequest(
     IReadOnlyDictionary<string, float> VulkanDeviceWeights,
     LlamaAdvancedSettings? AdvancedSettings,
     string? MmprojPath = null,
-    IReadOnlyList<string>? Devices = null)
+    IReadOnlyList<string>? Devices = null,
+    IReadOnlyList<string>? ModelFiles = null)
 {
     [JsonIgnore]
     public LlamaAdvancedSettings Advanced { get; } = AdvancedSettings ?? new();

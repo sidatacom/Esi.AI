@@ -162,6 +162,15 @@ public sealed class Qwen38BenchmarkRunner(HttpClient httpClient)
 
         using var chunk = JsonDocument.Parse(payload);
         var root = chunk.RootElement;
+        if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+        {
+            var message = error.TryGetProperty("message", out var errorMessage) &&
+                          errorMessage.ValueKind == JsonValueKind.String
+                ? errorMessage.GetString()
+                : null;
+            throw new InvalidOperationException(
+                string.IsNullOrWhiteSpace(message) ? "The benchmark backend returned an SSE error." : message);
+        }
         if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
         {
             state.PromptTokens = ReadInt(usage, "prompt_tokens") ?? state.PromptTokens;

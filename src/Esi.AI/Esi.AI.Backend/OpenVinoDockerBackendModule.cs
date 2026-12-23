@@ -56,7 +56,7 @@ public sealed class OpenVinoDockerRuntime(
         if (!File.Exists(modelPath) && !Directory.Exists(modelPath))
             throw new FileNotFoundException("The OpenVINO model path was not found.", modelPath);
         var targetDevice = configuration.Device.ToUpperInvariant();
-        if (targetDevice is not ("GPU" or "MULTI:GPU" or "NPU"))
+        if (!IsSupportedTargetDevice(targetDevice))
             throw new ArgumentException("OpenVINO container inference requires GPU, MULTI:GPU, or NPU.", nameof(request));
 
         var modelName = Directory.Exists(modelPath)
@@ -141,7 +141,7 @@ public sealed class OpenVinoDockerRuntime(
         return new DockerBackendLaunch(
             new DockerContainerRequest(
                 $"esi-ai-openvino-{Guid.NewGuid():N}",
-                "openvino/model_server:latest-gpu",
+                "openvino/model_server@sha256:c2ef0467b8267fcc779d07502c0e35952fffaa0a93f6ef69b48178a106fb97a8",
                 hostPort,
                 ContainerPort,
                 arguments,
@@ -165,4 +165,21 @@ public sealed class OpenVinoDockerRuntime(
         return Directory.EnumerateFiles(modelPath, "*", SearchOption.AllDirectories)
             .Aggregate(0UL, (total, file) => checked(total + (ulong)new FileInfo(file).Length));
     }
+
+    private static bool IsSupportedTargetDevice(string targetDevice) =>
+        targetDevice == "NPU" ||
+        IsGpuTarget(targetDevice) ||
+        targetDevice.StartsWith("MULTI:", StringComparison.Ordinal) &&
+        targetDevice[6..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(IsGpuTarget);
+
+    private static bool IsGpuTarget(string targetDevice) =>
+        targetDevice == "GPU" ||
+        targetDevice.StartsWith("GPU.", StringComparison.Ordinal) &&
+        int.TryParse(
+            targetDevice[4..],
+            NumberStyles.None,
+            CultureInfo.InvariantCulture,
+            out var index) &&
+        index >= 0;
 }
