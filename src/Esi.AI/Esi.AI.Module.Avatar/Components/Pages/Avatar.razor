@@ -1,4 +1,4 @@
-@page "/avatar"
+@page "/appterminal/avatar"
 @using System.Text.Json
 @using Esi.AI.Module.Avatar
 @namespace Esi.AI.Module.Avatar
@@ -7,7 +7,7 @@
 @inject IAvatarConversationService ConversationService
 @inject IJSRuntime JSRuntime
 @inject ILogger<Avatar> Logger
-@inject IStringLocalizer<Avatar> Localizer
+@inject IStringLocalizer<AvatarResources> Localizer
 @inject IConfiguration ConfigurationRoot
 
 <PageTitle>@Localizer["Avatar_Page_Title"]</PageTitle>
