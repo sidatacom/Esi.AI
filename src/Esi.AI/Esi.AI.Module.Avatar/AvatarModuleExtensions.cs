@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Localization;
 
 namespace Esi.AI.Module.Avatar;
 
@@ -23,6 +25,7 @@ public static class AvatarModuleExtensions
 
         services.Configure<AvatarOptions>(
             configuration.GetSection(AvatarOptions.SectionName));
+        services.TryAddSingleton<IStringLocalizer<AvatarResources>, AvatarStringLocalizer>();
         services.AddHttpClient<IAvatarConversationService, AvatarConversationService>(
             client =>
             {
