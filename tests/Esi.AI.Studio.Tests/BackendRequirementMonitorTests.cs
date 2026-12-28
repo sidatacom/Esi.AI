@@ -64,8 +64,8 @@ public sealed class BackendRequirementMonitorTests
     {
         var backendIds = BackendRequirementMonitor.GetEnabledBackendIds(null);
 
-        CollectionAssert.AreEqual(
-            new[] { "llama.vulkan", "llama.cuda12", "llama.sycl", "openvino", "vllm.cuda12", "vllm.xpu", "strata.intel" },
+        CollectionAssert.AreEquivalent(
+            new[] { "llama.vulkan", "llama.cuda12", "llama.sycl", "openvino", "strata.intel", "strata.nvidia", "iais", "bline" },
             backendIds.ToArray());
     }
 
@@ -73,10 +73,10 @@ public sealed class BackendRequirementMonitorTests
     public void GetNewlyEnabledBackendIds_ReturnsOnlyNewlyEnabledKnownBackends()
     {
         var backendIds = BackendRequirementMonitor.GetNewlyEnabledBackendIds(
-            ["llama.vulkan", "vllm.cuda12"],
-            ["llama.vulkan", "vllm.cuda12", "vllm.xpu", "unknown"]);
+            ["llama.vulkan", "strata.intel"],
+            ["llama.vulkan", "strata.intel", "strata.nvidia", "unknown"]);
 
-        CollectionAssert.AreEqual(new[] { "vllm.xpu" }, backendIds.ToArray());
+        CollectionAssert.AreEqual(new[] { "strata.nvidia" }, backendIds.ToArray());
     }
 
     [TestMethod]
@@ -102,10 +102,7 @@ public sealed class BackendRequirementMonitorTests
             new[] { "llama.sycl" },
             BackendRequirementMonitor.GetBackendIdsForRoute(ConfigurationBackend.Llama, ["sycl:0"]).ToArray());
         CollectionAssert.AreEqual(
-            new[] { "vllm.xpu" },
-            BackendRequirementMonitor.GetBackendIdsForRoute(ConfigurationBackend.Vllm, ["xpu:1"]).ToArray());
-        CollectionAssert.AreEqual(
-            new[] { "strata.intel" },
+            new[] { "strata.nvidia" },
             BackendRequirementMonitor.GetBackendIdsForRoute(ConfigurationBackend.Strata, ["cuda:0"]).ToArray());
         CollectionAssert.AreEqual(
             new[] { "strata.intel" },

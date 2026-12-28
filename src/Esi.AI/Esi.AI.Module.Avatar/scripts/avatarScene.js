@@ -15,6 +15,42 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const scenes = new Map();
+const visemeIds = Object.freeze([
+    "viseme_sil",
+    "viseme_PP",
+    "viseme_FF",
+    "viseme_TH",
+    "viseme_DD",
+    "viseme_kk",
+    "viseme_CH",
+    "viseme_SS",
+    "viseme_nn",
+    "viseme_RR",
+    "viseme_aa",
+    "viseme_E",
+    "viseme_I",
+    "viseme_O",
+    "viseme_U"
+]);
+const morphTargetAliases = Object.freeze({
+    viseme_sil: [],
+    viseme_PP: ["viseme_PP", "viseme_MBP"],
+    viseme_FF: ["viseme_FF", "viseme_FV"],
+    viseme_TH: ["viseme_TH"],
+    viseme_DD: ["viseme_DD", "viseme_TDN"],
+    viseme_kk: ["viseme_kk", "viseme_KG"],
+    viseme_CH: ["viseme_CH", "viseme_CHSH"],
+    viseme_SS: ["viseme_SS", "viseme_SZ"],
+    viseme_nn: ["viseme_nn", "viseme_L"],
+    viseme_RR: ["viseme_RR", "viseme_R"],
+    viseme_aa: ["viseme_aa", "vowel_AA", "vowel_AH"],
+    viseme_E: ["viseme_E", "vowel_EH", "vowel_AE"],
+    viseme_I: ["viseme_I", "vowel_IH", "vowel_EE"],
+    viseme_O: ["viseme_O", "vowel_OH"],
+    viseme_U: ["viseme_U", "vowel_OO", "viseme_WQ"]
+});
+const speakingFrameIntervalMilliseconds = 1000 / 30;
+const audioLeadSeconds = 0.02;
 
 function getModelUrl(modelPath) {
     if (typeof modelPath !== "string" || !modelPath.trim()) {
@@ -32,38 +68,54 @@ function getModelUrl(modelPath) {
     return modelUrl;
 }
 
-function findMouthMorph(model) {
-    const acceptedNames = ["jawopen", "viseme_aa", "mouthopen"];
-    let mouthMorph;
+export function findVisemeMorphs(model) {
+    const morphs = new Map(visemeIds.map((id) => [id, []]));
     model.traverse((mesh) => {
-        if (mouthMorph || !mesh.isMesh || !mesh.morphTargetDictionary || !mesh.morphTargetInfluences) {
+        if (!mesh.isMesh || !mesh.morphTargetDictionary || !mesh.morphTargetInfluences) {
             return;
         }
 
         for (const [name, index] of Object.entries(mesh.morphTargetDictionary)) {
-            if (acceptedNames.includes(name.toLowerCase())) {
-                mouthMorph = { influences: mesh.morphTargetInfluences, index };
-                break;
+            const canonicalName = visemeIds.find((id) =>
+                morphTargetAliases[id].some((alias) =>
+                    alias.toLowerCase() === name.toLowerCase()));
+            if (canonicalName) {
+                morphs.get(canonicalName).push({
+                    influences: mesh.morphTargetInfluences,
+                    index
+                });
             }
         }
     });
 
-    return mouthMorph ?? null;
+    const missing = visemeIds.filter((id) =>
+        id !== "viseme_sil" && morphs.get(id).length === 0);
+    if (missing.length > 0) {
+        throw new Error(`The avatar model is missing Oculus viseme morph targets: ${missing.join(", ")}.`);
+    }
+
+    return Object.fromEntries(morphs);
 }
 
 function fitCamera(state) {
     const verticalHalfFov = state.camera.fov * Math.PI / 360;
     const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * state.camera.aspect);
-    const halfDepth = state.modelSize.z * 0.5;
-    const verticalDistance = state.modelSize.y * 0.5 / Math.tan(verticalHalfFov);
-    const horizontalDistance = state.modelSize.x * 0.5 / Math.tan(horizontalHalfFov);
+    const frameHeight = state.modelSize.y * 0.46;
+    const frameWidth = state.modelSize.x * 0.68;
+    const verticalDistance = frameHeight * 0.5 / Math.tan(verticalHalfFov);
+    const horizontalDistance = frameWidth * 0.5 / Math.tan(horizontalHalfFov);
+    const halfDepth = state.modelSize.z * 0.25;
     const distance = Math.max(verticalDistance, horizontalDistance) + halfDepth;
+    const receptionFramingOffset = state.modelSize.y * 0.27;
 
     state.camera.position.set(
         state.modelCenter.x,
-        state.modelCenter.y,
+        state.modelCenter.y + receptionFramingOffset,
         state.modelCenter.z + distance * 1.12);
-    state.camera.lookAt(state.modelCenter);
+    state.camera.lookAt(
+        state.modelCenter.x,
+        state.modelCenter.y + receptionFramingOffset,
+        state.modelCenter.z);
 }
 
 function resize(state) {
@@ -83,22 +135,106 @@ function resize(state) {
 }
 
 export function renderWhileSpeaking(state, time) {
-    if (!state.speaking) {
+    if (!state.playback) {
         state.animationFrame = null;
         return;
     }
 
     state.animationFrame = requestAnimationFrame((nextTime) => renderWhileSpeaking(state, nextTime));
-    if (time - state.lastRenderTime < 1000 / 30) {
+    if (time - state.lastRenderTime < speakingFrameIntervalMilliseconds) {
         return;
     }
 
     state.lastRenderTime = time;
-    if (state.mouthMorph) {
-        state.mouthMorph.influences[state.mouthMorph.index] = 0.2 + Math.abs(Math.sin(time * 0.012)) * 0.35;
+    const playbackTime = state.audioContext.currentTime - state.playback.startTime;
+    if (playbackTime < 0) {
+        applyVisemeWeights(state, createNeutralWeights());
+        state.renderer.render(state.scene, state.camera);
+        return;
     }
 
+    const weights = calculateVisemeWeightsAtTime(
+        state.playback.frames,
+        playbackTime * 1000);
+    applyVisemeWeights(state, weights);
     state.renderer.render(state.scene, state.camera);
+}
+
+function createNeutralWeights() {
+    const weights = new Array(visemeIds.length).fill(0);
+    weights[0] = 1;
+    return weights;
+}
+
+function validateFrames(frames, audioDurationMilliseconds) {
+    if (!Array.isArray(frames) || frames.length === 0) {
+        throw new Error("The audio chunk does not contain viseme frames.");
+    }
+    if (!Number.isFinite(audioDurationMilliseconds) || audioDurationMilliseconds <= 0) {
+        throw new Error("The audio chunk does not contain a valid duration.");
+    }
+
+    let expectedOffset = 0;
+    for (const frame of frames) {
+        if (!frame
+            || frame.offsetMilliseconds !== expectedOffset
+            || !Number.isFinite(frame.durationMilliseconds)
+            || frame.durationMilliseconds <= 0
+            || !Array.isArray(frame.weights)
+            || frame.weights.length !== visemeIds.length
+            || frame.weights.some((weight) => !Number.isFinite(weight) || weight < 0 || weight > 1)) {
+            throw new Error("The viseme frames are invalid, overlapping, or missing channels.");
+        }
+
+        const totalWeight = frame.weights.reduce((sum, weight) => sum + weight, 0);
+        if (Math.abs(totalWeight - 1) > 0.01) {
+            throw new Error("Each viseme frame must contain normalized weights.");
+        }
+
+        expectedOffset += frame.durationMilliseconds;
+    }
+
+    if (Math.abs(expectedOffset - audioDurationMilliseconds) > 1) {
+        throw new Error("The viseme frames do not cover the complete audio chunk.");
+    }
+}
+
+export function calculateVisemeWeightsAtTime(frames, playbackMilliseconds) {
+    if (playbackMilliseconds < 0) {
+        return createNeutralWeights();
+    }
+
+    for (let index = frames.length - 1; index >= 0; index--) {
+        const frame = frames[index];
+        if (frame.offsetMilliseconds <= playbackMilliseconds) {
+            const progress = Math.min(
+                1,
+                Math.max(0, (playbackMilliseconds - frame.offsetMilliseconds) / frame.durationMilliseconds));
+            const nextWeights = frames[index + 1]?.weights ?? createNeutralWeights();
+            return frame.weights.map((weight, weightIndex) =>
+                weight * (1 - progress) + nextWeights[weightIndex] * progress);
+        }
+    }
+
+    return frames[0].weights.map((weight) => weight);
+}
+
+export function applyVisemeWeights(state, weights) {
+    if (!state.visemeMorphs
+        || weights.length !== visemeIds.length
+        || visemeIds.some((id) => !Array.isArray(state.visemeMorphs[id]))) {
+        throw new Error("Cannot apply viseme weights to an incomplete avatar model.");
+    }
+
+    visemeIds.forEach((id, channelIndex) => {
+        for (const morph of state.visemeMorphs[id]) {
+            morph.influences[morph.index] = weights[channelIndex];
+        }
+    });
+}
+
+function resetMouth(state) {
+    applyVisemeWeights(state, createNeutralWeights());
 }
 
 export async function initialize(canvasId, modelPath) {
@@ -159,10 +295,14 @@ export async function initialize(canvasId, modelPath) {
             modelSize,
             modelCenter,
             speaking: false,
-            mouthMorph: findMouthMorph(model),
+            visemeMorphs: findVisemeMorphs(model),
             resizeObserver: null,
             animationFrame: null,
-            lastRenderTime: 0
+            lastRenderTime: 0,
+            audioContext: null,
+            playback: null,
+            playbackToken: 0,
+            lastGeneration: 0
         };
         resizeObserver = new ResizeObserver(() => resize(state));
         state.resizeObserver = resizeObserver;
@@ -170,7 +310,7 @@ export async function initialize(canvasId, modelPath) {
         resize(state);
         scenes.set(canvasId, state);
 
-        return Boolean(state.mouthMorph);
+        return true;
     } catch (error) {
         resizeObserver?.disconnect();
         scene?.traverse((object) => {
@@ -192,21 +332,120 @@ export async function initialize(canvasId, modelPath) {
     }
 }
 
-export function setSpeaking(isSpeaking) {
-    for (const state of scenes.values()) {
-        state.speaking = Boolean(isSpeaking);
-        if (state.speaking && state.animationFrame === null) {
-            state.animationFrame = requestAnimationFrame((time) => renderWhileSpeaking(state, time));
-        } else if (!state.speaking && state.animationFrame !== null) {
-            cancelAnimationFrame(state.animationFrame);
-            state.animationFrame = null;
-            if (state.mouthMorph) {
-                state.mouthMorph.influences[state.mouthMorph.index] = 0;
-            }
+export async function playAudioWithVisemes(
+    canvasId,
+    wavBytes,
+    audioDurationMilliseconds,
+    frames,
+    generation) {
+    const state = scenes.get(canvasId);
+    if (!state) {
+        throw new Error("The avatar scene is not initialized.");
+    }
+    if (!(Number.isSafeInteger(generation) && generation > 0)) {
+        throw new Error("The audio generation must be a positive integer.");
+    }
+    if (generation < state.lastGeneration) {
+        return false;
+    }
 
-            state.renderer.render(state.scene, state.camera);
+    validateFrames(frames, audioDurationMilliseconds);
+    stopAudio(canvasId);
+    state.lastGeneration = generation;
+    const playbackToken = ++state.playbackToken;
+    state.audioContext ??= new AudioContext();
+    await state.audioContext.resume();
+
+    const encodedAudio = wavBytes instanceof ArrayBuffer
+        ? wavBytes
+        : new Uint8Array(wavBytes).buffer;
+    const audioBuffer = await state.audioContext.decodeAudioData(encodedAudio);
+    if (state.playbackToken !== playbackToken || state.lastGeneration !== generation) {
+        return false;
+    }
+
+    const source = state.audioContext.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(state.audioContext.destination);
+    const playback = {
+        source,
+        startTime: state.audioContext.currentTime + audioLeadSeconds,
+        frames,
+        generation,
+        resolve: null
+    };
+    state.playback = playback;
+    state.speaking = true;
+    return await new Promise((resolve) => {
+        playback.resolve = resolve;
+        source.onended = () => {
+            if (state.playback === playback && state.lastGeneration === generation) {
+                resetPlayback(state, true);
+            } else {
+                resolve(false);
+            }
+        };
+        source.start(playback.startTime);
+        if (state.animationFrame === null) {
+            state.animationFrame = requestAnimationFrame((time) => renderWhileSpeaking(state, time));
+        }
+    });
+}
+
+export function stopAudio(canvasId, generation = null) {
+    const state = scenes.get(canvasId);
+    if (!state || (generation !== null && state.lastGeneration !== generation)) {
+        return false;
+    }
+
+    resetPlayback(state);
+    state.playbackToken++;
+    return true;
+}
+
+export async function unlockAudio(canvasId) {
+    const state = scenes.get(canvasId);
+    if (!state) {
+        throw new Error("The avatar scene is not initialized.");
+    }
+
+    state.audioContext ??= new AudioContext();
+    await state.audioContext.resume();
+}
+
+export function setSpeaking(isSpeaking) {
+    if (Boolean(isSpeaking)) {
+        return;
+    }
+
+    for (const state of scenes.values()) {
+        resetPlayback(state);
+    }
+}
+
+function resetPlayback(state, completed = false) {
+    const playback = state.playback;
+    state.playback = null;
+    state.speaking = false;
+    if (playback?.source) {
+        playback.source.onended = null;
+        try {
+            playback.source.stop();
+        } catch (error) {
+            if (error.name !== "InvalidStateError") {
+                throw error;
+            }
         }
     }
+
+    if (state.animationFrame !== null) {
+        cancelAnimationFrame(state.animationFrame);
+        state.animationFrame = null;
+    }
+
+    resetMouth(state);
+    state.renderer.render(state.scene, state.camera);
+    playback?.resolve?.(completed);
 }
 
 export function dispose(canvasId) {
@@ -215,9 +454,9 @@ export function dispose(canvasId) {
         return;
     }
 
-    if (state.animationFrame !== null) {
-        cancelAnimationFrame(state.animationFrame);
-    }
+    resetPlayback(state);
+    state.playbackToken++;
+    state.audioContext?.close();
 
     state.resizeObserver.disconnect();
     state.scene.traverse((object) => {

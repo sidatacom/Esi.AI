@@ -13,6 +13,66 @@ namespace Esi.AI.Studio.Tests;
 public sealed class StrataRuntimeTests
 {
     [TestMethod]
+    public void NvidiaProfilePayload_WhenWrappedByVariantId_Deserializes()
+    {
+        const string configurationJson =
+            """
+            {"strata.nvidia":{"modelPath":"/models/qwen.strata","preset":"esi-qwen4-nvidia","family":"qwen","model":"IQ3_XXS","backend":"nvidia","dataDir":"/models/strata-data","containerDataDirectory":null,"contextSize":131072,"kv":"int8","parallelRequests":1,"drafting":"mtp","draftVocab":"","vision":"off","loop":"off","gpu":"","gpuRoles":"","tune":"skip","tuneAllowSmall":false,"retune":false,"setValues":[],"startupTimeout":null}}
+            """;
+
+        var request = BackendConfigurationJson.Deserialize<StrataLoadRequest>(
+            configurationJson,
+            "strata.nvidia");
+
+        Assert.AreEqual("nvidia", request.Backend);
+        Assert.AreEqual(131072U, request.ContextSize);
+        Assert.AreEqual("mtp", request.Drafting);
+    }
+
+    [TestMethod]
+    public async Task LoadAsync_WhenNvidiaVariantIsSelected_UsesCudaImageAndNvidiaBackend()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"esi-strata-nvidia-{Guid.NewGuid():N}");
+        var modelDirectory = Path.Combine(root, "model");
+        Directory.CreateDirectory(modelDirectory);
+        var modelPath = Path.Combine(modelDirectory, "qwen.strata");
+        await File.WriteAllBytesAsync(modelPath, [1]);
+        var host = new FakeDockerContainerHost();
+        using var client = new HttpClient(new FakeOpenAiHandler("qwen/model", supportsImageInput: false));
+        using var runtime = new StrataDockerRuntime(
+            StrataDockerRuntime.NvidiaRuntimeDescriptor,
+            host,
+            client);
+        using var configuration = JsonSerializer.SerializeToDocument(new StrataLoadRequest(
+            modelPath,
+            Preset: "studio",
+            Backend: "intel",
+            ContextSize: 131072,
+            Kv: "int8",
+            ParallelRequests: 1,
+            Drafting: "mtp"));
+
+        try
+        {
+            await runtime.LoadAsync(new BackendLoadRequest(
+                modelPath,
+                "strata.nvidia",
+                configuration.RootElement));
+
+            var container = host.StartedRequest;
+            Assert.IsNotNull(container);
+            Assert.AreEqual("ghcr.io/niko1221/strata:0.2.38-cuda12", container.Image);
+            Assert.IsTrue(container.UseAllNvidiaGpus);
+            Assert.AreEqual("studio", container.Environment!["PRESET"]);
+            Assert.IsTrue(container.Volumes?.Any(volume => volume.ContainerPath == "/data") == true);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task LoadGenerateAndStop_WhenIntelContainerIsReady_UsesSyclImageAndAuthenticatedOpenAiApi()
     {
         var root = Path.Combine(Path.GetTempPath(), $"esi-strata-{Guid.NewGuid():N}");
@@ -40,7 +100,6 @@ public sealed class StrataRuntimeTests
             Drafting: "mtp",
             Vision: "on",
             Gpu: "0",
-            GpuRoles: "0=main",
             SetValues: ["spec=4"]));
 
         try
@@ -52,7 +111,10 @@ public sealed class StrataRuntimeTests
 
             var container = host.StartedRequest;
             Assert.IsNotNull(container);
-            Assert.AreEqual("ghcr.io/niko1221/strata:0.2.24-sycl", container.Image);
+            Assert.AreEqual("ghcr.io/niko1221/strata:0.2.38-sycl", container.Image);
+            Assert.AreEqual("/bin/sh", container.Entrypoint);
+            Assert.IsTrue(container.EntrypointArguments?.Any(argument =>
+                argument.Contains("--backend sycl", StringComparison.Ordinal)) == true);
             Assert.IsFalse(container.UseAllNvidiaGpus);
             Assert.IsTrue(container.Devices!.Any(device => device.HostPath == "/dev/dri"));
             Assert.AreEqual("8080", container.Environment!["PORT"]);
@@ -63,10 +125,10 @@ public sealed class StrataRuntimeTests
             Assert.AreEqual("on", container.Environment["VISION"]);
             Assert.AreEqual("spec=4", container.Environment["STRATA_SET"]);
             Assert.AreEqual(64, container.Environment["API_KEY"].Length);
-            Assert.IsTrue(container.Volumes!.Any(volume =>
-                volume.HostPath == containerDataDirectory && volume.ContainerPath == "/data"));
-            Assert.IsTrue(container.Volumes.Any(volume =>
-                volume.HostPath == preparedDataDirectory && volume.ContainerPath == "/data/Strata-data"));
+            Assert.IsTrue(container.Volumes?.Any(volume =>
+                volume.HostPath == containerDataDirectory && volume.ContainerPath == "/data") == true);
+            Assert.IsTrue(container.Volumes?.Any(volume =>
+                volume.HostPath == preparedDataDirectory && volume.ContainerPath == "/data/Strata-data") == true);
             Assert.AreEqual(Path.GetFullPath(modelPath), runtime.GetStatus().LoadedModels.Single().ModelPath);
             Assert.IsTrue(runtime.SupportsImageInput(modelPath));
 

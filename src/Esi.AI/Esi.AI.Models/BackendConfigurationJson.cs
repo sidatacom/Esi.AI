@@ -34,8 +34,17 @@ public static class BackendConfigurationJson
         where TPayload : class
     {
         var payload = GetPayloadElement(configurationJson, backendVariantId);
-        return payload.Deserialize<TPayload>(options ?? DefaultOptions)
-            ?? throw new JsonException("The backend configuration payload is empty.");
+        try
+        {
+            return payload.Deserialize<TPayload>(options ?? DefaultOptions)
+                ?? throw new JsonException("The backend configuration payload is empty.");
+        }
+        catch (JsonException exception)
+        {
+            throw new JsonException(
+                $"Could not deserialize backend variant '{backendVariantId ?? "unknown"}' payload for {typeof(TPayload).Name}.",
+                exception);
+        }
     }
 
     /// <summary>Returns the active payload from a single-block profile.</summary>
@@ -98,7 +107,9 @@ public static class BackendConfigurationJson
 
     private static bool IsVariantId(string value)
     {
-        if (value.Equals("openvino", StringComparison.OrdinalIgnoreCase))
+        if (value.Equals("openvino", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("iais", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("bline", StringComparison.OrdinalIgnoreCase))
             return true;
 
         var segments = value.Split('.');

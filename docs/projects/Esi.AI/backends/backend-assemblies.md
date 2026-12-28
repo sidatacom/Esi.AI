@@ -26,14 +26,44 @@ owns container lifecycle and OpenAI-compatible readiness and SSE requests.
 Each engine module supplies only the image, model mounts, device access,
 environment, and engine arguments.
 
+## Shared Docker watchdog
+
+`DockerContainerHost` owns Docker CLI identity and container cleanup:
+
+- exact container ID inspection through `docker inspect`;
+- Docker health and state for running, exited, dead, zombie, paused,
+  restarting, OOM-killed, removal, and error states;
+- Docker `stats --no-stream` for CPU, memory, and PID pressure;
+- host load and `/proc/meminfo` pressure checks;
+- bounded Docker CLI commands;
+- exact-ID stop and force-remove for the affected Esi.AI container only.
+
+`DockerOpenAiBackendRuntime` owns the shared protection for every Docker
+backend:
+
+- container and health verification before startup, during generation, and
+  after generation;
+- bounded `/v1/models` readiness requests;
+- consecutive readiness-failure tolerance;
+- active SSE-generation inactivity monitoring;
+- container cleanup and state reset after Docker/API/generation failure;
+- explicit `DockerContainerWatchdogException` instead of silent fallback.
+
+Docker watch failures reach the existing central inference fatal path. The
+fatal coordinator unloads every model runtime, publishes unloaded state, and
+requests Studio host shutdown once. It must not be invoked repeatedly for the
+same failure.
+
 ## Packaged variants
 
 | Backend family | Variants |
 | --- | --- |
 | LLama | `llama.cuda12`, `llama.sycl`, `llama.vulkan` |
 | OpenVINO GenAI | `openvino` |
-| vLLM | `vllm.cuda12`, `vllm.xpu` |
+| vLLM | `vllm.cuda12` |
 | Strata | `strata.intel` (selects Intel SYCL or NVIDIA CUDA from its profile) |
+| Intel Arc Inference Server | `iais` |
+| B-Line | `bline` |
 
 Studio registers these modules through `AddEsiAiBackendModules`. Persisted
 profiles retain their `BackendVariantId`; `ModelRuntime` resolves lifecycle

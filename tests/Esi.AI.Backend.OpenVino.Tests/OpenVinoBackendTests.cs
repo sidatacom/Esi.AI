@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Net;
+using System.Text;
 using Esi.AI.Backend;
 using Esi.AI.Backend.Abstractions;
 using Esi.AI.Models;
@@ -34,21 +36,21 @@ public sealed class OpenVinoBackendTests
     }
 
     [TestMethod]
-    public async Task LoadAsync_WhenCpuDeviceIsRequested_RejectsBeforeStartingContainer()
+    public async Task LoadAsync_WhenCpuDeviceIsRequested_StartsCpuContainer()
     {
         var modelPath = Path.Combine(Path.GetTempPath(), $"esi-ai-openvino-{Guid.NewGuid():N}.gguf");
         await File.WriteAllBytesAsync(modelPath, [1]);
         var host = new FakeDockerContainerHost();
-        using var runtime = new OpenVinoDockerRuntime(host);
+        using var client = new HttpClient(new FakeOpenAiHandler(Path.GetFileNameWithoutExtension(modelPath)));
+        using var runtime = new OpenVinoDockerRuntime(host, client);
         using var configuration = JsonSerializer.SerializeToDocument(new OpenVinoLoadRequest(modelPath, "CPU"));
 
         try
         {
-            var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
-                runtime.LoadAsync(new BackendLoadRequest(modelPath, "openvino", configuration.RootElement)));
-
-            StringAssert.Contains(exception.Message, "GPU, MULTI:GPU, or NPU");
-            Assert.IsFalse(host.Started);
+            await runtime.LoadAsync(new BackendLoadRequest(modelPath, "openvino", configuration.RootElement));
+            Assert.IsTrue(host.Started);
+            Assert.IsNotNull(host.StartedRequest);
+            CollectionAssert.Contains(host.StartedRequest.Arguments.ToArray(), "CPU");
         }
         finally
         {
@@ -59,12 +61,14 @@ public sealed class OpenVinoBackendTests
     private sealed class FakeDockerContainerHost : IDockerContainerHost
     {
         public bool Started { get; private set; }
+        public DockerContainerRequest? StartedRequest { get; private set; }
 
         public Task<DockerContainerHandle> StartAsync(
             DockerContainerRequest request,
             CancellationToken cancellationToken = default)
         {
             Started = true;
+            StartedRequest = request;
             return Task.FromResult(new DockerContainerHandle(
                 "fake-container-id",
                 request.Name,
@@ -83,5 +87,26 @@ public sealed class OpenVinoBackendTests
             DockerContainerHandle container,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(string.Empty);
+    }
+
+    private sealed class FakeOpenAiHandler(string modelId) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/v1/models")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        $$"""{"data":[{"id":"{{modelId}}"}]}""",
+                        Encoding.UTF8,
+                        "application/json")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
     }
 }

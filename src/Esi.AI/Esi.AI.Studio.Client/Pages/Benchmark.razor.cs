@@ -10,11 +10,11 @@ namespace Esi.AI.Studio.Client.Pages;
 
 public partial class Benchmark : IAsyncDisposable
 {
-    private const int MaxRepeatCount = Qwen38BenchmarkRunner.LongContextRepeatCount;
-    private const string RunIdPrefix = "QWEN38-BENCH-V1-";
+    private const int MaxRepeatCount = DockerBenchmarkRunner.Template256KRepeatCount;
+    private const string RunIdPrefix = "DOCKER-BENCH-V1-";
     private const double MinimumDecodeTokensPerSecond = 40d;
 
-    private readonly Qwen38BenchmarkRunner benchmarkRunner;
+    private readonly DockerBenchmarkRunner benchmarkRunner;
     private IReadOnlyList<ModelConfiguration> configurations = [];
     private ModelLoadStatus? loadStatus;
     private readonly List<BenchmarkMeasurement> results = [];
@@ -24,10 +24,10 @@ public partial class Benchmark : IAsyncDisposable
     private Guid? historyProfileId;
     private string? historyModelPath;
     private Guid? shortBenchmarkProfileId;
-    private Qwen38BenchmarkSummary? shortSummary;
+    private DockerBenchmarkSummary? shortSummary;
     private CancellationTokenSource? runCancellation;
     private int shortRepeatCount = 390;
-    private int longRepeatCount = Qwen38BenchmarkRunner.LongContextRepeatCount;
+    private int longRepeatCount = DockerBenchmarkRunner.LongContextRepeatCount;
     private int warmups = 1;
     private int measuredRuns = 5;
     private int currentRun;
@@ -40,12 +40,12 @@ public partial class Benchmark : IAsyncDisposable
 
     public Benchmark(HttpClient httpClient)
     {
-        benchmarkRunner = new Qwen38BenchmarkRunner(httpClient);
+        benchmarkRunner = new DockerBenchmarkRunner(httpClient);
     }
 
     private IReadOnlyList<ModelConfiguration> BenchmarkProfiles => configurations
         .Where(configuration =>
-            configuration.Backend is ConfigurationBackend.Llama or ConfigurationBackend.OpenVino or ConfigurationBackend.Vllm or ConfigurationBackend.Strata &&
+            configuration.Backend is ConfigurationBackend.Llama or ConfigurationBackend.OpenVino or ConfigurationBackend.Strata or ConfigurationBackend.Iais or ConfigurationBackend.Bline &&
             configuration.Name.StartsWith("Benchmark", StringComparison.OrdinalIgnoreCase))
         .OrderBy(configuration => configuration.BackendVariantId, StringComparer.OrdinalIgnoreCase)
         .ThenBy(configuration => configuration.Name, StringComparer.OrdinalIgnoreCase)
@@ -92,6 +92,53 @@ public partial class Benchmark : IAsyncDisposable
         .OrderByDescending(run => run.CreatedAtUtc)
         .ToArray();
 
+    private IReadOnlyList<DockerMatrixRow> DockerMatrixRows => history
+        .Where(run => run.State == BenchmarkRunState.Completed)
+        .Where(run => run.Measurements.Any(measurement => measurement.Kind == "measured"))
+        .GroupBy(run => run.ProfileId)
+        .Select(group =>
+        {
+            var latest = group.OrderByDescending(run => run.CompletedAtUtc).First();
+            var measured = latest.Measurements
+                .Where(measurement => measurement.Kind == "measured")
+                .ToArray();
+            var summary = CreateSummary(measured);
+            uint contextLength = 0;
+            if (latest.ProfileSnapshot.ConfigurationJson is string configurationJson &&
+                !string.IsNullOrWhiteSpace(configurationJson))
+            {
+                try
+                {
+                    using var document = System.Text.Json.JsonDocument.Parse(configurationJson);
+                    var root = document.RootElement;
+                    foreach (var property in root.EnumerateObject())
+                    {
+                        if (property.Value.TryGetProperty("contextSize", out var llamaContext) &&
+                            llamaContext.TryGetUInt32(out var value))
+                            contextLength = value;
+                        if (property.Value.TryGetProperty("maxModelLength", out var vllmContext) &&
+                            vllmContext.TryGetUInt32(out var vllmValue))
+                            contextLength = vllmValue;
+                    }
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                }
+            }
+
+            return new DockerMatrixRow(
+                latest.ProfileSnapshot.Name,
+                latest.ProfileSnapshot.BackendVariantId,
+                latest.ProfileSnapshot.ModelPath,
+                contextLength,
+                summary.MedianClientDecodeTokensPerSecond,
+                summary.MedianServerTokensPerSecond,
+                measured.Length);
+        })
+        .OrderBy(row => row.BackendVariantId, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(row => row.ProfileName, StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
     private bool IsProfileLoaded(ModelConfiguration profile) =>
         loadStatus?.LoadedModels.Any(model =>
             model.IsModelLoaded &&
@@ -108,7 +155,11 @@ public partial class Benchmark : IAsyncDisposable
         measuredRuns is >= 1 and <= 20;
 
     private bool CanStartLongBenchmark => CanStartBenchmark &&
-        longRepeatCount == Qwen38BenchmarkRunner.LongContextRepeatCount;
+        longRepeatCount == DockerBenchmarkRunner.LongContextRepeatCount;
+    private bool CanStartContextTemplate => !isLoading &&
+        !isRunning &&
+        SelectedProfile is not null &&
+        IsSelectedProfileLoaded;
 
     private bool shortBenchmarkPassed;
 
@@ -233,6 +284,28 @@ public partial class Benchmark : IAsyncDisposable
             statusMessage = "128k-Kontextprobe abgeschlossen. Vergleiche Prompt-Tokens und 131072-Token-Fit mit dem Kurzbenchmark.";
     }
 
+    private Task Run32KTemplateAsync() =>
+        RunContextTemplateAsync(DockerBenchmarkRunner.Template32KRepeatCount, "32k");
+
+    private Task Run64KTemplateAsync() =>
+        RunContextTemplateAsync(DockerBenchmarkRunner.Template64KRepeatCount, "64k");
+
+    private Task Run128KTemplateAsync() =>
+        RunContextTemplateAsync(DockerBenchmarkRunner.Template128KRepeatCount, "128k");
+
+    private Task Run256KTemplateAsync() =>
+        RunContextTemplateAsync(DockerBenchmarkRunner.Template256KRepeatCount, "256k");
+
+    private async Task RunContextTemplateAsync(int repeatCount, string kind)
+    {
+        if (!CanStartContextTemplate || SelectedProfile is not { } profile)
+            return;
+
+        results.Clear();
+        if (await RunSeriesAsync(profile, repeatCount, 0, 1, kind))
+            statusMessage = $"{kind}-Kontextprobe abgeschlossen.";
+    }
+
     private async Task<bool> RunSeriesAsync(
         ModelConfiguration profile,
         int repeatCount,
@@ -248,7 +321,7 @@ public partial class Benchmark : IAsyncDisposable
         activeRunKind = warmupCount > 0 ? "warmup" : seriesKind;
         runCancellation = new CancellationTokenSource();
         var cancellationToken = runCancellation.Token;
-        var settings = Qwen38BenchmarkRunner.CreateSettings(seriesKind, repeatCount, warmupCount, runCount);
+        var settings = DockerBenchmarkRunner.CreateSettings(seriesKind, repeatCount, warmupCount, runCount);
         BenchmarkRun? savedRun = null;
         var seriesCompleted = false;
         var finalState = BenchmarkRunState.Failed;
@@ -309,7 +382,7 @@ public partial class Benchmark : IAsyncDisposable
             InvalidOperationException or
             KeyNotFoundException)
         {
-            Logger.LogError(exception, "Qwen3.8 benchmark run failed for profile {ProfileId}, run {RunId}.", profile.Id, currentRun);
+            Logger.LogError(exception, "Docker benchmark run failed for profile {ProfileId}, run {RunId}.", profile.Id, currentRun);
             errorMessage = $"Benchmark-Lauf fehlgeschlagen: {exception.Message}";
             failureMessage = exception.Message;
         }
@@ -408,7 +481,7 @@ public partial class Benchmark : IAsyncDisposable
         StateHasChanged();
     });
 
-    private static Qwen38BenchmarkSummary CreateSummary(IReadOnlyList<BenchmarkMeasurement> measured)
+    private static DockerBenchmarkSummary CreateSummary(IReadOnlyList<BenchmarkMeasurement> measured)
     {
         var measuredRuns = measured
             .Where(result => result.Kind == "measured")
@@ -425,7 +498,7 @@ public partial class Benchmark : IAsyncDisposable
             .Select(result => result.ServerTokensPerSecond!.Value)
             .Order()
             .ToArray();
-        return new Qwen38BenchmarkSummary(
+        return new DockerBenchmarkSummary(
             Median(rates),
             Median(serverRates),
             measuredRuns.Length > 0 && measuredRuns.All(result => result.CompletionLengthMatchesLimit));
@@ -435,8 +508,9 @@ public partial class Benchmark : IAsyncDisposable
     {
         ConfigurationBackend.Llama => "LLama.cpp",
         ConfigurationBackend.OpenVino => "OpenVINO",
-        ConfigurationBackend.Vllm => "vLLM",
         ConfigurationBackend.Strata => "Strata",
+        ConfigurationBackend.Iais => "Intel Arc Inference Server",
+        ConfigurationBackend.Bline => "B-Line",
         _ => backend.ToString()
     };
 
@@ -480,6 +554,15 @@ public partial class Benchmark : IAsyncDisposable
 
     private static string FormatMilliseconds(double milliseconds) =>
         $"{milliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)} ms";
+
+    private sealed record DockerMatrixRow(
+        string ProfileName,
+        string BackendVariantId,
+        string ModelPath,
+        uint ContextLength,
+        double? DecodeTokensPerSecond,
+        double? ServerTokensPerSecond,
+        int SampleCount);
 
     public ValueTask DisposeAsync()
     {

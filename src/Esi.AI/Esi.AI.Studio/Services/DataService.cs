@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using Esi.AI.Backend;
 using Esi.AI.Backend.Abstractions;
 using Esi.AI.Studio.Contracts;
 using Esi.AI.Studio.Data;
@@ -36,7 +37,8 @@ public sealed class DataService(
     IBenchmarkRunPublisher? benchmarkRunPublisher = null,
     InferenceLogService? inferenceLogService = null,
     ModelConfigurationLoadCoordinator? configurationLoadCoordinator = null,
-    ICopilotSessionService? copilotSessionService = null) : IDataService
+    ICopilotSessionService? copilotSessionService = null,
+    IInferenceFailureCoordinator? inferenceFailureCoordinator = null) : IDataService
 {
     private static readonly SemaphoreSlim localModelMetadataSync = new(1, 1);
     private static readonly JsonSerializerOptions ConfigurationJsonOptions = new(JsonSerializerDefaults.Web)
@@ -52,6 +54,8 @@ public sealed class DataService(
     private readonly ModelConfigurationLoadCoordinator effectiveConfigurationLoadCoordinator =
         configurationLoadCoordinator ?? new();
     private readonly ICopilotSessionService? effectiveCopilotSessionService = copilotSessionService;
+    private readonly IInferenceFailureCoordinator effectiveInferenceFailureCoordinator =
+        inferenceFailureCoordinator ?? NoOpInferenceFailureCoordinator.Instance;
     private readonly object openVinoLoadSync = new();
     private CancellationTokenSource? openVinoLoadCancellation;
 
@@ -831,7 +835,7 @@ public sealed class DataService(
         if (!Enum.IsDefined(run.ProfileSnapshot.Backend))
             throw new ArgumentException("The benchmark profile backend is invalid.", nameof(run));
         if (run.Settings.Kind is not ("short" or "long") ||
-            run.Settings.RepeatCount is < 1 or > 127850 ||
+            run.Settings.RepeatCount is < 1 or > 262144 ||
             run.Settings.WarmupCount is < 0 or > 20 ||
             run.Settings.MeasuredRunCount is < 1 or > 20 ||
             run.Settings.MaxTokens < 1 ||
@@ -1007,6 +1011,8 @@ public sealed class DataService(
                 {
                     ConfigurationBackend.Vllm => "vLLM",
                     ConfigurationBackend.Strata => "Strata",
+                    ConfigurationBackend.Iais => "Intel Arc Inference Server",
+                    ConfigurationBackend.Bline => "B-Line",
                     ConfigurationBackend.OpenVino => "OpenVINO",
                     ConfigurationBackend.Llama => backendRoute,
                     _ => backendRoute
@@ -1041,6 +1047,8 @@ public sealed class DataService(
             ConfigurationBackend.OpenVino => "OpenVINO",
             ConfigurationBackend.Vllm => "vLLM",
             ConfigurationBackend.Strata => "Strata",
+            ConfigurationBackend.Iais => "Intel Arc Inference Server",
+            ConfigurationBackend.Bline => "B-Line",
             _ => throw new ArgumentOutOfRangeException(nameof(configuration), configuration.Backend, "Unsupported backend family.")
         };
         return (request with
@@ -1181,7 +1189,20 @@ public sealed class DataService(
             throw new ArgumentException("ConfigurationId is required.", nameof(request));
 
         return effectiveConfigurationLoadCoordinator.RunAsync(
-            () => LoadConfiguredModelCoreAsync(request),
+            async () =>
+            {
+                try
+                {
+                    return await LoadConfiguredModelCoreAsync(request).ConfigureAwait(false);
+                }
+                catch (DockerContainerWatchdogException exception)
+                {
+                    await effectiveInferenceFailureCoordinator.FailAsync(
+                        exception,
+                        request.ConfigurationId.ToString("D")).ConfigureAwait(false);
+                    throw;
+                }
+            },
             cancellationToken);
     }
 
@@ -1215,12 +1236,18 @@ public sealed class DataService(
                     }, ConfigurationJsonOptions),
                 ConfigurationBackend.OpenVino => JsonSerializer.SerializeToElement(
                     DeserializeConfiguration<OpenVinoLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path }, ConfigurationJsonOptions),
-                ConfigurationBackend.Strata when configuration.BackendVariantId == "strata.intel" =>
+                ConfigurationBackend.Strata when configuration.BackendVariantId is "strata.intel" or "strata.nvidia" =>
                     JsonSerializer.SerializeToElement(
                         DeserializeConfiguration<StrataLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path },
                         ConfigurationJsonOptions),
                 ConfigurationBackend.Vllm => JsonSerializer.SerializeToElement(
                     DeserializeConfiguration<VllmLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path, Backend = ConfigurationBackend.Vllm },
+                    ConfigurationJsonOptions),
+                ConfigurationBackend.Iais => JsonSerializer.SerializeToElement(
+                    DeserializeConfiguration<IaisLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path },
+                    ConfigurationJsonOptions),
+                ConfigurationBackend.Bline => JsonSerializer.SerializeToElement(
+                    DeserializeConfiguration<BlineLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path },
                     ConfigurationJsonOptions),
                 _ => throw new ArgumentException($"The backend variant '{configuration.BackendVariantId}' is not supported by this host.", nameof(request))
             };
@@ -1256,9 +1283,29 @@ public sealed class DataService(
                 await modelRuntime.LoadBackendAsync(
                     new Esi.AI.Backend.Abstractions.BackendLoadRequest(
                         model.Path,
-                        "strata.intel",
+                        configuration.BackendVariantId,
                         JsonSerializer.SerializeToElement(
                             DeserializeConfiguration<StrataLoadRequest>(configuration.ConfigurationJson, configuration.BackendVariantId) with { ModelPath = model.Path },
+                            ConfigurationJsonOptions)),
+                    CancellationToken.None);
+                break;
+            case ConfigurationBackend.Iais:
+                await modelRuntime.LoadBackendAsync(
+                    new BackendLoadRequest(
+                        model.Path,
+                        "iais",
+                        JsonSerializer.SerializeToElement(
+                            DeserializeConfiguration<IaisLoadRequest>(configuration.ConfigurationJson, "iais") with { ModelPath = model.Path },
+                            ConfigurationJsonOptions)),
+                    CancellationToken.None);
+                break;
+            case ConfigurationBackend.Bline:
+                await modelRuntime.LoadBackendAsync(
+                    new BackendLoadRequest(
+                        model.Path,
+                        "bline",
+                        JsonSerializer.SerializeToElement(
+                            DeserializeConfiguration<BlineLoadRequest>(configuration.ConfigurationJson, "bline") with { ModelPath = model.Path },
                             ConfigurationJsonOptions)),
                     CancellationToken.None);
                 break;
@@ -1682,7 +1729,15 @@ public sealed class DataService(
             !string.Equals(Path.GetExtension(request.ModelPath), ".gguf", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("LLama loading requires a .gguf model path.", nameof(request));
 
-        await modelRuntime.LoadAsync(request, cancellationToken);
+        try
+        {
+            await modelRuntime.LoadAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DockerContainerWatchdogException exception)
+        {
+            await effectiveInferenceFailureCoordinator.FailAsync(exception).ConfigureAwait(false);
+            throw;
+        }
         return modelRuntime.LoadedModel_Read();
     }
 
@@ -1693,9 +1748,17 @@ public sealed class DataService(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(backendVariantId);
-        await modelRuntime.LoadBackendAsync(
-            new BackendLoadRequest(modelPath, backendVariantId, JsonSerializer.SerializeToElement(new { })),
-            cancellationToken);
+        try
+        {
+            await modelRuntime.LoadBackendAsync(
+                new BackendLoadRequest(modelPath, backendVariantId, JsonSerializer.SerializeToElement(new { })),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (DockerContainerWatchdogException exception)
+        {
+            await effectiveInferenceFailureCoordinator.FailAsync(exception).ConfigureAwait(false);
+            throw;
+        }
         return modelRuntime.LoadedModel_Read();
     }
 
@@ -1703,8 +1766,19 @@ public sealed class DataService(
     {
         if (request.Backend != ConfigurationBackend.Vllm)
             throw new ArgumentException("A vLLM backend is required.", nameof(request));
+        if (request.Device.StartsWith("xpu:", StringComparison.OrdinalIgnoreCase) ||
+            request.Devices?.Any(device => device.StartsWith("xpu:", StringComparison.OrdinalIgnoreCase)) == true)
+            throw new NotSupportedException("The Intel XPU vLLM backend is no longer supported. Use IAIS or another Intel backend.");
 
-        await modelRuntime.LoadAsync(request, cancellationToken);
+        try
+        {
+            await modelRuntime.LoadAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DockerContainerWatchdogException exception)
+        {
+            await effectiveInferenceFailureCoordinator.FailAsync(exception).ConfigureAwait(false);
+            throw;
+        }
         return modelRuntime.LoadedModel_Read();
     }
 
@@ -1864,7 +1938,7 @@ public sealed class DataService(
         IReadOnlyList<string>? devices = null)
     {
         EnsureSupportedBackend(backend);
-        if (backend is not (ConfigurationBackend.Llama or ConfigurationBackend.Vllm or ConfigurationBackend.Strata))
+        if (backend is not (ConfigurationBackend.Llama or ConfigurationBackend.Vllm or ConfigurationBackend.Strata or ConfigurationBackend.Iais or ConfigurationBackend.Bline))
             return new(false, "This backend has no user-space preparation action.", string.Empty);
 
         try
@@ -1898,6 +1972,8 @@ public sealed class DataService(
         }
         catch (Exception exception)
         {
+            if (exception is DockerContainerWatchdogException dockerException)
+                await effectiveInferenceFailureCoordinator.FailAsync(dockerException).ConfigureAwait(false);
             return new OpenVinoLoadResultDto(false, exception.ToString(), request.Device);
         }
         finally
@@ -2153,14 +2229,19 @@ public sealed class DataService(
     private static string ResolveBackendVariantId(ConfigurationBackend backend, string configurationJson)
     {
         var variantId = BackendConfigurationJson.GetBackendVariantId(configurationJson);
+        if (backend == ConfigurationBackend.Vllm ||
+            variantId.StartsWith("vllm.", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The vLLM backend is no longer supported.");
         var belongsToBackend = backend switch
         {
             ConfigurationBackend.Llama => variantId is "llama.vulkan" or "llama.cuda12" or "llama.sycl",
             ConfigurationBackend.OpenVino => string.Equals(variantId, "openvino", StringComparison.Ordinal),
-            ConfigurationBackend.Vllm => variantId is "vllm.cuda12" or "vllm.xpu",
+            ConfigurationBackend.Vllm => string.Equals(variantId, "vllm.cuda12", StringComparison.Ordinal),
             ConfigurationBackend.Sglang => variantId.StartsWith("sglang.", StringComparison.Ordinal),
             ConfigurationBackend.DotLlm => variantId.StartsWith("dotllm.", StringComparison.Ordinal),
-            ConfigurationBackend.Strata => string.Equals(variantId, "strata.intel", StringComparison.Ordinal),
+            ConfigurationBackend.Strata => variantId is "strata.intel" or "strata.nvidia",
+            ConfigurationBackend.Iais => string.Equals(variantId, "iais", StringComparison.Ordinal),
+            ConfigurationBackend.Bline => string.Equals(variantId, "bline", StringComparison.Ordinal),
             _ => false
         };
         if (!belongsToBackend)
@@ -2170,7 +2251,7 @@ public sealed class DataService(
     }
 
     private static bool IsSupportedBackend(ConfigurationBackend backend) =>
-        backend is ConfigurationBackend.Llama or ConfigurationBackend.OpenVino or ConfigurationBackend.Vllm or ConfigurationBackend.Strata;
+        backend is ConfigurationBackend.Llama or ConfigurationBackend.OpenVino or ConfigurationBackend.Vllm or ConfigurationBackend.Strata or ConfigurationBackend.Iais or ConfigurationBackend.Bline;
 
     private static void EnsureSupportedBackend(ConfigurationBackend backend)
     {

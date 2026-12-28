@@ -78,8 +78,31 @@ public sealed class ApplicationSettingsService(
         }
 
         var modelLibrary = settings.ModelLibrary ?? new ModelLibrarySettings();
+        var enabledBackendIds = settings.EnabledBackendIds is { Count: > 0 }
+            ? settings.EnabledBackendIds
+                .Where(id => !id.StartsWith("vllm.", StringComparison.OrdinalIgnoreCase))
+                .Concat(["strata.nvidia", "iais", "bline"])
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray()
+            : [
+                "llama.vulkan",
+                "llama.cuda12",
+                "llama.sycl",
+                "openvino",
+                "strata.intel",
+                "strata.nvidia",
+                "iais",
+                "bline"
+            ];
         settings = settings with
         {
+            EnabledBackendIds = enabledBackendIds,
+            LastSelectedBackend = settings.LastSelectedBackend == ConfigurationBackend.Vllm
+                ? ConfigurationBackend.Llama
+                : settings.LastSelectedBackend,
+            LastSelectedBackendId = settings.LastSelectedBackendId?.StartsWith("vllm.", StringComparison.OrdinalIgnoreCase) == true
+                ? "llama.vulkan"
+                : settings.LastSelectedBackendId,
             ModelLibrary = modelLibrary with
             {
                 Directories = modelLibrary.Directories is { Count: > 0 }
@@ -107,7 +130,18 @@ public sealed class ApplicationSettingsService(
                 modelLibraryDefaults.SearchLimit,
                 modelLibraryDefaults.MaxParallelDownloads,
                 modelLibraryDefaults.MaxParallelFileDownloads,
-                modelLibraryDefaults.HuggingFaceToken));
+                modelLibraryDefaults.HuggingFaceToken),
+            EnabledBackendIds:
+            [
+                "llama.vulkan",
+                "llama.cuda12",
+                "llama.sycl",
+                "openvino",
+                "strata.intel",
+                "strata.nvidia",
+                "iais",
+                "bline"
+            ]);
 
     private static void Validate(ApplicationSettings settings)
     {

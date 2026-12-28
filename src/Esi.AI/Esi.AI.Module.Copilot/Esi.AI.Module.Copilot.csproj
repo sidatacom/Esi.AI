@@ -11,9 +11,9 @@
     <ProjectReference Include="..\Esi.AI.Models\Esi.AI.Models.csproj" />
     <ProjectReference Include="..\Esi.AI.Studio.Contracts\Esi.AI.Studio.Contracts.csproj" />
     <PackageReference Include="BlazorMonaco" Version="3.4.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.11" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
     <PackageReference Include="Microsoft.Copilot.SDK" Version="2.0.3" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

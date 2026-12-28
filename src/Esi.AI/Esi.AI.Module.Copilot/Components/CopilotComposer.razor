@@ -16,6 +16,10 @@
     <div class="copilot-composer-toolbar">
         <div class="copilot-composer-tools">
             <button type="button" class="copilot-icon-button" title="Anhänge hinzufügen" @onclick="AttachmentRequestedAsync">+</button>
+            <select class="copilot-source-picker" @bind="SelectedSource" @bind:after="OnSelectedSourceChangedAsync" aria-label="Model source">
+                <option value="GitHub">Cloud</option>
+                <option value="Local">Lokal</option>
+            </select>
             <select class="copilot-agent-mode" @bind="AgentMode" aria-label="Agent mode">
                 <option value="Agent">Agent</option>
                 <option value="Interactive">Interactive</option>
@@ -30,12 +34,28 @@
         </div>
 
         <div class="copilot-composer-controls">
-            <select class="copilot-model-picker" @bind="SelectedModel" aria-label="GitHub model">
-                @foreach (var model in Models)
-                {
-                    <option value="@model.Id">@model.Name</option>
-                }
-            </select>
+            @if (SelectedSource == "Local")
+            {
+                <select class="copilot-model-picker" @bind="SelectedLocalModel" @bind:after="OnSelectedLocalModelChangedAsync" aria-label="Local model">
+                    @if (LocalModels.Count == 0)
+                    {
+                        <option value="">Kein lokales Modell</option>
+                    }
+                    @foreach (var model in LocalModels)
+                    {
+                        <option value="@model.Path">@model.Name</option>
+                    }
+                </select>
+            }
+            else
+            {
+                <select class="copilot-model-picker" @bind="SelectedModel" @bind:after="OnSelectedModelChangedAsync" aria-label="GitHub model">
+                    @foreach (var model in Models)
+                    {
+                        <option value="@model.Id">@model.Name</option>
+                    }
+                </select>
+            }
             <select class="copilot-effort-picker" @bind="Effort" aria-label="Effort level">
                 <option value="Low">Low</option>
                 <option value="Medium">Medium</option>
@@ -67,6 +87,11 @@
     [Parameter] public IReadOnlyList<Esi.AI.Models.CopilotModelOption> Models { get; set; } = [];
     [Parameter] public string SelectedModel { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> SelectedModelChanged { get; set; }
+    [Parameter] public string SelectedSource { get; set; } = "GitHub";
+    [Parameter] public EventCallback<string> SelectedSourceChanged { get; set; }
+    [Parameter] public IReadOnlyList<Esi.AI.Models.LocalModel> LocalModels { get; set; } = [];
+    [Parameter] public string SelectedLocalModel { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> SelectedLocalModelChanged { get; set; }
     [Parameter] public bool IsActive { get; set; }
     [Parameter] public bool IsBusy { get; set; }
     [Parameter] public bool IsSending { get; set; }
@@ -122,6 +147,9 @@
     private Task SendAsync() => SendRequested.InvokeAsync();
     private Task AbortAsync() => AbortRequested.InvokeAsync();
     private Task AttachmentRequestedAsync() => AttachmentRequested.InvokeAsync();
+    private Task OnSelectedSourceChangedAsync() => SelectedSourceChanged.InvokeAsync(SelectedSource);
+    private Task OnSelectedLocalModelChangedAsync() => SelectedLocalModelChanged.InvokeAsync(SelectedLocalModel);
+    private Task OnSelectedModelChangedAsync() => SelectedModelChanged.InvokeAsync(SelectedModel);
 
     private async Task HandlePromptInput(ChangeEventArgs args)
     {

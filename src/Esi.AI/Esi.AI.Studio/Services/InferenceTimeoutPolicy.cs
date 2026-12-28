@@ -37,7 +37,7 @@ public sealed record InferenceTimeoutDecision(
 /// <summary>Calculates a backend-independent deadline without changing the request payload.</summary>
 public sealed class InferenceTimeoutPolicy
 {
-    public static IReadOnlyList<string> BackendNames { get; } = ["Llama", "OpenVINO", "vLLM"];
+    public static IReadOnlyList<string> BackendNames { get; } = ["Llama", "OpenVINO"];
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly InferenceTimeoutOptions options;
     private readonly ApplicationSettingsService? applicationSettings;

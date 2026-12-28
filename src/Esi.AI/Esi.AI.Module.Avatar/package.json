@@ -1,10 +1,11 @@
 {
   "name": "esi-ai-avatar-runtime",
   "private": true,
+  "type": "module",
   "version": "1.0.0",
   "scripts": {
     "build-avatar-runtime": "node scripts/build-avatar-runtime.mjs",
-    "test": "node --test scripts/avatarScene.test.mjs"
+    "test": "node --test scripts/*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

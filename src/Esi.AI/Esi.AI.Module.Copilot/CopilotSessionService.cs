@@ -156,10 +156,25 @@ public sealed class CopilotSessionService : ICopilotSessionService, ICopilotSess
 
         try
         {
-            await entry.SdkSession.SendAsync(new MessageOptions
+            var authStatus = await CopilotAuth_ReadAsync(cancellationToken);
+            if (!authStatus.IsAuthenticated)
+            {
+                throw new InvalidOperationException(
+                    string.IsNullOrWhiteSpace(authStatus.StatusMessage)
+                        ? "GitHub Copilot ist nicht authentifiziert."
+                        : $"GitHub Copilot ist nicht authentifiziert: {authStatus.StatusMessage}");
+            }
+
+            entry.StartResponseTiming();
+            var sendTask = entry.SdkSession.SendAsync(new MessageOptions
             {
                 Prompt = prompt
             });
+            var timeoutTask = Task.Delay(TimeSpan.FromMinutes(2), cancellationToken);
+            var completedTask = await Task.WhenAny(sendTask, timeoutTask);
+            if (completedTask == timeoutTask)
+                throw new TimeoutException("GitHub Copilot hat innerhalb von zwei Minuten keine Antwort bestätigt.");
+            await sendTask;
         }
         catch (Exception exception)
         {
@@ -569,15 +584,22 @@ public sealed class CopilotSessionService : ICopilotSessionService, ICopilotSess
         switch (evt)
         {
             case AssistantMessageDeltaEvent delta:
+                entry.ObserveResponseDelta(delta.Data.DeltaContent);
                 _ = PublishStreamAsync(
                     new CopilotSessionStreamUpdate(entry.Id, delta.Data.DeltaContent, false),
                     CancellationToken.None);
                 break;
             case AssistantMessageEvent message:
+                var metrics = entry.CompleteResponseMetrics(message.Data.Content);
                 var assistantMessage = new CopilotSessionMessage(
                     "assistant",
                     message.Data.Content,
-                    DateTimeOffset.UtcNow);
+                    DateTimeOffset.UtcNow,
+                    metrics.TokenCount,
+                    metrics.TokensPerSecond,
+                    metrics.TimeToFirstTokenMs,
+                    metrics.PrefillDurationMs,
+                    metrics.DecodeDurationMs);
                 var completed = entry.Update(
                     CopilotSessionState.Completed,
                     null,
@@ -658,6 +680,8 @@ public sealed class CopilotSessionService : ICopilotSessionService, ICopilotSess
     private sealed class CopilotSessionEntry
     {
         private readonly object sync = new();
+        private Stopwatch? responseStopwatch;
+        private double? responseTimeToFirstTokenMs;
 
         public CopilotSessionEntry(Guid id, CopilotSession sdkSession, CopilotSessionStatus status)
         {
@@ -679,6 +703,35 @@ public sealed class CopilotSessionService : ICopilotSessionService, ICopilotSess
         }
 
         private CopilotSessionStatus status;
+
+        public void StartResponseTiming()
+        {
+            responseStopwatch = Stopwatch.StartNew();
+            responseTimeToFirstTokenMs = null;
+        }
+
+        public void ObserveResponseDelta(string? delta)
+        {
+            if (!string.IsNullOrEmpty(delta) && responseTimeToFirstTokenMs is null)
+                responseTimeToFirstTokenMs = responseStopwatch?.Elapsed.TotalMilliseconds;
+        }
+
+        public (int TokenCount, double? TokensPerSecond, double? TimeToFirstTokenMs, double? PrefillDurationMs, double? DecodeDurationMs)
+            CompleteResponseMetrics(string content)
+        {
+            var wallTimeMs = responseStopwatch?.Elapsed.TotalMilliseconds;
+            responseStopwatch?.Stop();
+            var ttft = responseTimeToFirstTokenMs;
+            var tokenCount = Math.Max(1, (content.Length + 3) / 4);
+            double? decodeDurationMs = wallTimeMs is double wall && ttft is double first
+                ? Math.Max(0, wall - first)
+                : wallTimeMs;
+            var tokensPerSecond = tokenCount > 0 && decodeDurationMs is double decode && decode > 0
+                ? tokenCount / (decode / 1000d)
+                : (double?)null;
+            var prefillDurationMs = ttft;
+            return (tokenCount, tokensPerSecond, ttft, prefillDurationMs, decodeDurationMs);
+        }
 
         public CopilotSessionStatus Update(
             CopilotSessionState state,

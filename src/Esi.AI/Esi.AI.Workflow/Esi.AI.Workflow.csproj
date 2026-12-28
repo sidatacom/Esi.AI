@@ -15,8 +15,8 @@
     <PackageReference Include="Elsa.Studio.Workflows.Core" Version="3.10.2" />
     <PackageReference Include="Elsa.Studio.Workflows.Designer" Version="3.10.2" />
     <PackageReference Include="Elsa.Studio.Workflows" Version="3.10.2" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Common" Version="10.0.15" />
-    <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Common" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

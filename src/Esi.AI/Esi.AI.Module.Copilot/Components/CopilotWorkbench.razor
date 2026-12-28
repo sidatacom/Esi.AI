@@ -34,6 +34,29 @@
                 {
                     <article class="copilot-message @message.Role">
                         <span class="message-role">@(message.Role == "user" ? "You" : "Copilot")</span>
+                        @if (message.Role == "assistant" && message.TokenCount is not null)
+                        {
+                            var measuredRate = FormatCopilotDecodeRate(message);
+                            <div class="generation-stats">
+                                @message.TokenCount tokens · @measuredRate decode tok/s
+                                @if (measuredRate != "-")
+                                {
+                                    <span>Total @measuredRate tok/s</span>
+                                }
+                                @if (message.TimeToFirstTokenMs is double ttft)
+                                {
+                                    <span>TTFT @FormatCopilotMilliseconds(ttft)</span>
+                                }
+                                @if (message.PrefillDurationMs is double prefill)
+                                {
+                                    <span>Prefill @FormatCopilotMilliseconds(prefill)</span>
+                                }
+                                @if (message.DecodeDurationMs is double decode)
+                                {
+                                    <span>Decode @FormatCopilotMilliseconds(decode)</span>
+                                }
+                            </div>
+                        }
                         <p>@message.Content</p>
                     </article>
                 }
@@ -52,6 +75,11 @@
                          Models="copilotModels"
                          SelectedModel="@selectedCopilotModel"
                          SelectedModelChanged="value => selectedCopilotModel = value"
+                         SelectedSource="@selectedModelSource"
+                         SelectedSourceChanged="OnModelSourceChangedAsync"
+                         LocalModels="localModels"
+                         SelectedLocalModel="@selectedLocalModelPath"
+                         SelectedLocalModelChanged="value => selectedLocalModelPath = value"
                          IsActive="activeSession is not null"
                          IsBusy="isBusy"
                          IsSending="activeSession?.State == CopilotSessionState.Sending"
@@ -145,6 +173,7 @@
     .copilot-message.assistant { border-left-color: #9a7be3; background: #292a31; }
     .copilot-message p, article.copilot-message p { white-space: pre-wrap; margin: .35rem 0 0; color: #ffffff !important; }
     .message-role, article.copilot-message .message-role { color: #ffffff !important; font-size: .72rem; font-weight: 700; text-transform: uppercase; }
+    .generation-stats { display: flex; flex-wrap: wrap; gap: .35rem .8rem; margin-top: .35rem; color: #b8bbc6; font-size: .72rem; }
     .pending { opacity: .78; }
     .status-message { border-top: 1px solid #30313a; color: #b0b4bf; font-size: .82rem; padding: .55rem 1rem; }
     .composer { display: grid; gap: .65rem; border-top: 1px solid #d9d4ca; padding: .75rem 1rem 1rem; }
@@ -238,18 +267,20 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private Task OnModelSourceChangedAsync()
+    private async Task OnModelSourceChangedAsync(string source)
     {
+        selectedModelSource = source;
         if (selectedModelSource == "Local")
         {
             statusMessage = null;
+            await RefreshLocalModelsAsync();
         }
         else
         {
             statusMessage = authStatus?.StatusMessage;
-            _ = RefreshModelsAsync();
+            await RefreshModelsAsync();
         }
-        return InvokeAsync(StateHasChanged);
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task RefreshAuthAsync()
@@ -303,7 +334,12 @@
 
     private async Task RefreshLocalModelsAsync()
     {
-        var models = (await DataService.LocalModel_ReadAsync()).ToList();
+        var models = (await DataService.LocalModel_ReadAsync())
+            .Where(model =>
+                model.CompatibleBackends?.Contains(ConfigurationBackend.Vllm) != true &&
+                !model.Name.Contains("vllm", StringComparison.OrdinalIgnoreCase) &&
+                !IsVllmPath(model.Path))
+            .ToList();
 
         foreach (var directory in await DataService.ModelDirectory_ReadAsync())
         {
@@ -312,6 +348,8 @@
 
             foreach (var gguf in System.IO.Directory.EnumerateFiles(directory, "*.gguf", System.IO.SearchOption.AllDirectories))
             {
+                if (IsVllmPath(gguf))
+                    continue;
                 if (System.IO.Path.GetFileName(gguf).StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (models.Any(model => string.Equals(model.Path, gguf, StringComparison.OrdinalIgnoreCase)))
@@ -332,6 +370,7 @@
             {
                 var modelDirectory = System.IO.Path.GetDirectoryName(marker);
                 if (string.IsNullOrWhiteSpace(modelDirectory) ||
+                    IsVllmPath(modelDirectory) ||
                     models.Any(model => string.Equals(model.Path, modelDirectory, StringComparison.OrdinalIgnoreCase)))
                     continue;
 
@@ -347,32 +386,15 @@
                     [ConfigurationBackend.OpenVino]));
             }
 
-            foreach (var config in System.IO.Directory.EnumerateFiles(directory, "config.json", System.IO.SearchOption.AllDirectories))
-            {
-                var modelDirectory = System.IO.Path.GetDirectoryName(config);
-                if (string.IsNullOrWhiteSpace(modelDirectory) ||
-                    !System.IO.Directory.EnumerateFiles(modelDirectory, "*.safetensors", System.IO.SearchOption.AllDirectories).Any() ||
-                    models.Any(model => string.Equals(model.Path, modelDirectory, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-
-                var files = System.IO.Directory.EnumerateFiles(modelDirectory, "*", System.IO.SearchOption.AllDirectories).ToArray();
-                var totalSize = files.Aggregate(0UL, (sum, path) => sum + checked((ulong)new System.IO.FileInfo(path).Length));
-                var size = checked((long)Math.Min(totalSize, (ulong)long.MaxValue));
-                models.Add(new LocalModel(
-                    System.IO.Path.GetFileName(modelDirectory),
-                    modelDirectory,
-                    size,
-                    files.Length == 0 ? System.IO.File.GetLastWriteTimeUtc(modelDirectory) : files.Max(System.IO.File.GetLastWriteTimeUtc),
-                    ReferenceModelFormat.Transformers,
-                    [ConfigurationBackend.Vllm]));
-            }
         }
 
         localModels.Clear();
         localModels.AddRange(models);
 
         var loadedStatus = await DataService.LoadedModel_ReadAsync();
-        foreach (var loaded in loadedStatus.LoadedModels.Where(model => model.IsModelLoaded))
+        foreach (var loaded in loadedStatus.LoadedModels.Where(model =>
+            model.IsModelLoaded &&
+            model.Backend != ConfigurationBackend.Vllm))
         {
             if (localModels.Any(model => string.Equals(model.Path, loaded.ModelPath, StringComparison.OrdinalIgnoreCase)))
                 continue;
@@ -384,14 +406,18 @@
                 DateTime.UtcNow,
                 loaded.Backend == ConfigurationBackend.OpenVino
                     ? ReferenceModelFormat.OpenVinoIr
-                    : loaded.Backend == ConfigurationBackend.Vllm
-                        ? ReferenceModelFormat.Transformers
-                        : ReferenceModelFormat.Gguf,
+                    : ReferenceModelFormat.Gguf,
                 [loaded.Backend]));
         }
 
         selectedLocalModelPath = localModels.FirstOrDefault()?.Path ?? string.Empty;
     }
+
+    private static bool IsVllmPath(string path) =>
+        path.Contains("/vllm/", StringComparison.OrdinalIgnoreCase) ||
+        path.EndsWith("/vllm", StringComparison.OrdinalIgnoreCase) ||
+        path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment => string.Equals(segment, "vllm", StringComparison.OrdinalIgnoreCase));
 
     private async Task BeginResizeAsync(PointerEventArgs eventArgs, int splitter)
     {
@@ -622,6 +648,40 @@
         }
     }
 
+    private static string GetLoadedBackendName(LoadedModelStatus model) =>
+        model.BackendVariantId.ToLowerInvariant() switch
+        {
+            "llama.vulkan" => "Vulkan",
+            "llama.cuda12" => "CUDA",
+            "llama.sycl" => "SYCL",
+            "openvino" => "OpenVINO",
+            "strata.intel" or "strata.nvidia" => "Strata",
+            "iais" => "Intel Arc Inference Server",
+            "bline" => "B-Line",
+            _ => model.Backend.ToString()
+        };
+
+    private static string FormatCopilotMilliseconds(double milliseconds) =>
+        milliseconds >= 1000
+            ? $"{milliseconds / 1000d:F1}s"
+            : $"{milliseconds:F0}ms";
+
+    private static string FormatCopilotDecodeRate(CopilotSessionMessage message)
+    {
+        if (message.TokenCount is int tokenCount &&
+            message.DecodeDurationMs is double decodeDuration &&
+            decodeDuration > 0)
+        {
+            var rate = tokenCount / (decodeDuration / 1000d);
+            if (double.IsFinite(rate) && rate > 0)
+                return rate.ToString("F1");
+        }
+
+        return message.TokensPerSecond is double totalRate && totalRate > 0
+            ? totalRate.ToString("F1")
+            : "-";
+    }
+
     private async Task SendLocalAsync(
         string userPrompt,
         string fileName,
@@ -634,6 +694,21 @@
             statusMessage = "Waehle ein lokales Esi.AI-Modell aus.";
             return;
         }
+
+        var localPrompt = CopilotPromptBuilder.Build(userPrompt, fileName, language, editorContent, selection);
+        var selectedLocalModel = localModels.FirstOrDefault(model =>
+            string.Equals(model.Path, selectedLocalModelPath, StringComparison.OrdinalIgnoreCase));
+        var loadedStatus = await DataService.LoadedModel_ReadAsync();
+        var loadedModel = loadedStatus.LoadedModels.FirstOrDefault(model =>
+            model.IsModelLoaded &&
+            string.Equals(model.ModelPath, selectedLocalModelPath, StringComparison.OrdinalIgnoreCase));
+        if (loadedModel is null)
+        {
+            statusMessage = $"Das lokale Modell '{selectedLocalModel?.Name ?? selectedLocalModelPath}' ist nicht geladen.";
+            return;
+        }
+
+        var localBackend = GetLoadedBackendName(loadedModel);
 
         if (localChatId is null)
         {
@@ -651,18 +726,9 @@
             UpdatedAtUtc = now
         };
 
-        var localPrompt = CopilotPromptBuilder.Build(userPrompt, fileName, language, editorContent, selection);
-        var selectedLocalModel = localModels.FirstOrDefault(model =>
-            string.Equals(model.Path, selectedLocalModelPath, StringComparison.OrdinalIgnoreCase));
-        var localBackend = selectedLocalModel?.Format switch
-        {
-            ReferenceModelFormat.OpenVinoIr => "OpenVINO",
-            ReferenceModelFormat.Transformers => "vLLM",
-            _ => "Vulkan"
-        };
         await foreach (var update in DataService.Chat_UpdateStreamAsync(
             localChatId.Value,
-            new ChatExchangeRequest(localPrompt, selectedLocalModelPath, localBackend)))
+            new ChatExchangeRequest(localPrompt, selectedLocalModelPath, localBackend, BackendVariantId: loadedModel.BackendVariantId)))
         {
             if (!update.IsCompleted)
             {
@@ -671,11 +737,19 @@
             }
             else
             {
+                var assistantMessage = update.Chat?.Messages.LastOrDefault(message => message.Role == "assistant");
                 var completedMessages = activeSession.Messages
                     .Append(new CopilotSessionMessage(
                         "assistant",
-                        string.IsNullOrWhiteSpace(streamContent) ? update.Chat?.Messages.LastOrDefault(message => message.Role == "assistant")?.Content ?? string.Empty : streamContent,
-                        DateTimeOffset.UtcNow))
+                        string.IsNullOrWhiteSpace(streamContent)
+                            ? assistantMessage?.Content ?? string.Empty
+                            : streamContent,
+                        DateTimeOffset.UtcNow,
+                        assistantMessage?.TokenCount,
+                        assistantMessage?.TokensPerSecond,
+                        assistantMessage?.TimeToFirstTokenMs,
+                        assistantMessage?.PrefillDurationMs,
+                        assistantMessage?.DecodeDurationMs))
                     .ToArray();
                 activeSession = activeSession with
                 {

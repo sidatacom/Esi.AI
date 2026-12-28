@@ -24,7 +24,6 @@ internal sealed class AudioChatService(
     IOptions<AudioChatOptions> options,
     IAudioTranscriber transcriber,
     IAudioSpeechSynthesizer speechSynthesizer,
-    IAudioVisemeAnalyzer visemeAnalyzer,
     IServiceScopeFactory scopeFactory,
     IHubContext<DataHub> hubContext,
     ILogger<AudioChatService> logger) : IAudioChatService
@@ -36,7 +35,6 @@ internal sealed class AudioChatService(
         var settings = options.Value;
         var whisper = transcriber.GetStatus();
         var piper = speechSynthesizer.GetStatus();
-        var visemes = visemeAnalyzer.GetStatus();
         var settingsIssue = settings.SampleRate == 16000 &&
             settings.MaximumChunkBytes > 0 &&
             settings.MaximumChunkBytes % sizeof(short) == 0 &&
@@ -59,8 +57,8 @@ internal sealed class AudioChatService(
             settingsIssue,
             settings.SampleRate,
             settings.MaximumChunkBytes,
-            visemes.IsReady,
-            visemes.Issue);
+            false,
+            null);
     }
 
     public async Task<AudioChatSessionInfo> StartAsync(
@@ -95,7 +93,7 @@ internal sealed class AudioChatService(
             request,
             options.Value,
             cancellationToken,
-            readiness.VisemeAnalyzerReady);
+            false);
         if (!sessions.TryAdd(connectionId, session))
         {
             session.Dispose();
@@ -121,8 +119,17 @@ internal sealed class AudioChatService(
                 nameof(request));
 
         var session = GetSession(connectionId, request.SessionId);
-        if (session.IsBusy)
-            return new AudioChatChunkReceipt(false, "assistant-speaking");
+        if (session.IsBusy &&
+            AudioVoiceActivityDetector.CalculateRms(request.Pcm16Mono) >= options.Value.VoiceThresholdRms &&
+            session.TryCancelTurn(out var cancelledTurnId))
+        {
+            await hubContext.Clients.Client(connectionId)
+                .SendAsync(
+                    "AudioChat_TurnCancelled",
+                    new AudioChatTurnCancelled(session.Id, cancelledTurnId, "visitor-speech"),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         await session.Audio.Writer.WriteAsync(request.Pcm16Mono.ToArray(), cancellationToken).ConfigureAwait(false);
         return new AudioChatChunkReceipt(true);
@@ -212,36 +219,61 @@ internal sealed class AudioChatService(
 
     private async Task ProcessUtteranceAsync(AudioSession session, byte[] pcm16Mono, CancellationToken cancellationToken)
     {
-        session.SetBusy(true);
         var turnId = Guid.NewGuid();
+        using var turnCancellation = session.BeginTurn(turnId, cancellationToken);
+        var turnToken = turnCancellation.Token;
         try
         {
-            await SendStateAsync(session, "transcribing", cancellationToken).ConfigureAwait(false);
-            var transcript = await transcriber.TranscribeAsync(pcm16Mono, cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(transcript))
+            await SendStateAsync(session, "transcribing", turnToken).ConfigureAwait(false);
+            var transcription = await transcriber.TranscribeAsync(pcm16Mono, turnToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(transcription.Text))
                 return;
+            var languageProfile = speechSynthesizer.ResolveLanguage(transcription.DetectedLanguage);
+            var (languageGeneration, languageChanged) = session.AcceptLanguage(languageProfile.Locale);
+            if (languageChanged)
+            {
+                await hubContext.Clients.Client(session.ConnectionId)
+                    .SendAsync(
+                        "AudioChat_LanguageChanged",
+                        new AudioChatLanguageChanged(
+                            session.Id,
+                            languageProfile.Locale,
+                            languageGeneration),
+                        turnToken)
+                    .ConfigureAwait(false);
+            }
 
             await hubContext.Clients.Client(session.ConnectionId)
-                .SendAsync("AudioChat_Transcript", new AudioChatTranscriptUpdate(session.Id, turnId, transcript), cancellationToken)
+                .SendAsync(
+                    "AudioChat_Transcript",
+                    new AudioChatTranscriptUpdate(
+                        session.Id,
+                        turnId,
+                        transcription.Text,
+                        transcription.DetectedLanguage,
+                        transcription.LanguageProbability),
+                    turnToken)
                 .ConfigureAwait(false);
-            await SendStateAsync(session, "responding", cancellationToken).ConfigureAwait(false);
+            await SendStateAsync(session, "responding", turnToken).ConfigureAwait(false);
 
             await using var scope = scopeFactory.CreateAsyncScope();
             var dataService = scope.ServiceProvider.GetRequiredService<IDataService>();
             var chatRequest = new ChatExchangeRequest(
-                transcript,
+                transcription.Text,
                 session.Request.ModelPath,
                 session.Request.Backend,
-                BackendVariantId: session.Request.BackendVariantId);
+                BackendVariantId: session.Request.BackendVariantId,
+                ResponseLocale: languageProfile.Locale);
             var pendingSpeech = new StringBuilder();
             PersistedChat? completedChat = null;
             var audioSequence = 0;
+            var lastAudioSequence = -1;
             TaskCompletionSource? playbackCompletion = null;
 
             await foreach (var update in dataService.Chat_UpdateStreamAsync(
                 session.Request.ChatId,
                 chatRequest,
-                cancellationToken).WithCancellation(cancellationToken).ConfigureAwait(false))
+                turnToken).WithCancellation(turnToken).ConfigureAwait(false))
             {
                 if (update.IsCompleted && update.Chat is not null)
                 {
@@ -253,7 +285,7 @@ internal sealed class AudioChatService(
                     continue;
 
                 await hubContext.Clients.Client(session.ConnectionId)
-                    .SendAsync("AudioChat_Text", new AudioChatTextUpdate(session.Id, turnId, update.Delta), cancellationToken)
+                    .SendAsync("AudioChat_Text", new AudioChatTextUpdate(session.Id, turnId, update.Delta), turnToken)
                     .ConfigureAwait(false);
                 pendingSpeech.Append(update.Delta);
 
@@ -268,8 +300,11 @@ internal sealed class AudioChatService(
                         session,
                         turnId,
                         speechText,
-                        audioSequence++,
-                        cancellationToken).ConfigureAwait(false);
+                        audioSequence,
+                        languageProfile.Locale,
+                        languageGeneration,
+                        turnToken).ConfigureAwait(false);
+                    lastAudioSequence = audioSequence++;
                 }
             }
 
@@ -286,7 +321,10 @@ internal sealed class AudioChatService(
                     turnId,
                     finalSpeech,
                     audioSequence,
-                    cancellationToken).ConfigureAwait(false);
+                    languageProfile.Locale,
+                    languageGeneration,
+                    turnToken).ConfigureAwait(false);
+                lastAudioSequence = audioSequence;
             }
 
             if (completedChat is null)
@@ -294,22 +332,32 @@ internal sealed class AudioChatService(
 
             if (playbackCompletion is not null)
             {
-                await SendStateAsync(session, "awaiting-playback", cancellationToken).ConfigureAwait(false);
+                await hubContext.Clients.Client(session.ConnectionId)
+                    .SendAsync(
+                        "AudioChat_PlaybackReady",
+                        new AudioChatPlaybackReady(session.Id, turnId, lastAudioSequence),
+                        turnToken)
+                    .ConfigureAwait(false);
+                await SendStateAsync(session, "awaiting-playback", turnToken).ConfigureAwait(false);
                 await playbackCompletion.Task.WaitAsync(
                     TimeSpan.FromSeconds(options.Value.PlaybackAcknowledgementTimeoutSeconds),
-                    cancellationToken).ConfigureAwait(false);
+                    turnToken).ConfigureAwait(false);
                 session.ClearPlayback(turnId);
             }
 
             await hubContext.Clients.Client(session.ConnectionId)
-                .SendAsync("AudioChat_TurnCompleted", new AudioChatTurnCompleted(session.Id, turnId, completedChat), cancellationToken)
+                .SendAsync("AudioChat_TurnCompleted", new AudioChatTurnCompleted(session.Id, turnId, completedChat), turnToken)
                 .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (turnCancellation.IsCancellationRequested)
+        {
         }
         finally
         {
             session.ClearPlayback(turnId);
-            session.SetBusy(false);
-            await SendStateAsync(session, "listening", cancellationToken).ConfigureAwait(false);
+            session.CompleteTurn(turnId);
+            if (!session.Cancellation.IsCancellationRequested)
+                await SendStateAsync(session, "listening", CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -318,23 +366,17 @@ internal sealed class AudioChatService(
         Guid turnId,
         string text,
         int sequence,
+        string locale,
+        long languageGeneration,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text))
             return;
 
         await SendStateAsync(session, "speaking", cancellationToken).ConfigureAwait(false);
-        var audio = await speechSynthesizer.SynthesizeAsync(text, cancellationToken).ConfigureAwait(false);
-        var audioDurationMilliseconds = WaveAudioMetadata.GetDurationMilliseconds(audio);
-        IReadOnlyList<AudioChatVisemeCue>? visemeCues = null;
-        if (session.VisemeAnalysisEnabled)
-        {
-            var analysis = await visemeAnalyzer.AnalyzeAsync(audio, cancellationToken).ConfigureAwait(false);
-            if (analysis.AudioDurationMilliseconds != audioDurationMilliseconds)
-                throw new AudioRuntimeException("Viseme analysis duration did not match the synthesized WAV chunk.");
-
-            visemeCues = analysis.Cues;
-        }
+        var synthesis = await speechSynthesizer
+            .SynthesizeAsync(text, locale, cancellationToken)
+            .ConfigureAwait(false);
 
         await hubContext.Clients.Client(session.ConnectionId)
             .SendAsync(
@@ -344,9 +386,12 @@ internal sealed class AudioChatService(
                     turnId,
                     sequence,
                     "audio/wav",
-                    audio,
-                    audioDurationMilliseconds,
-                    visemeCues),
+                    synthesis.Audio,
+                    synthesis.AudioDurationMilliseconds,
+                    null,
+                    locale,
+                    languageGeneration,
+                    VisemeFrames: synthesis.VisemeFrames),
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -401,7 +446,9 @@ internal sealed class AudioChatService(
         private readonly object playbackSync = new();
         private TaskCompletionSource? playbackCompletion;
         private Guid currentPlaybackTurn;
-        private int busy;
+        private readonly AudioTurnCancellation turnCancellation = new();
+        private string? activeLocale;
+        private long languageGeneration;
 
         public AudioSession(
             string connectionId,
@@ -432,9 +479,28 @@ internal sealed class AudioChatService(
         public Channel<byte[]> Audio { get; }
         public AudioVoiceActivityDetector VoiceActivityDetector { get; }
         public Task Worker { get; set; } = Task.CompletedTask;
-        public bool IsBusy => Volatile.Read(ref busy) != 0;
+        public bool IsBusy => turnCancellation.IsBusy;
 
-        public void SetBusy(bool value) => Volatile.Write(ref busy, value ? 1 : 0);
+        public (long Generation, bool Changed) AcceptLanguage(string locale)
+        {
+            var changed = !string.Equals(activeLocale, locale, StringComparison.OrdinalIgnoreCase);
+            if (changed)
+            {
+                activeLocale = locale;
+                languageGeneration++;
+            }
+
+            return (languageGeneration, changed);
+        }
+
+        public CancellationTokenSource BeginTurn(Guid turnId, CancellationToken cancellationToken) =>
+            turnCancellation.BeginTurn(turnId, cancellationToken);
+
+        public bool TryCancelTurn(out Guid turnId) =>
+            turnCancellation.TryCancel(out turnId);
+
+        public void CompleteTurn(Guid turnId) =>
+            turnCancellation.Complete(turnId);
 
         public void SetPlayback(Guid turnId, TaskCompletionSource completion)
         {
@@ -486,9 +552,81 @@ internal sealed class AudioChatService(
         {
             if (Interlocked.Exchange(ref disposed, 1) == 0)
             {
+                turnCancellation.CancelActive();
                 VoiceActivityDetector.Dispose();
                 Cancellation.Dispose();
             }
+        }
+    }
+}
+
+/// <summary>Owns the one active audio assistant turn and its cancellation token.</summary>
+internal sealed class AudioTurnCancellation
+{
+    private readonly object sync = new();
+    private Guid activeTurnId;
+    private CancellationTokenSource? activeCancellation;
+    private int busy;
+
+    /// <summary>Gets a value indicating whether one assistant turn is active.</summary>
+    internal bool IsBusy => Volatile.Read(ref busy) != 0;
+
+    /// <summary>Begins a turn and creates its linked cancellation token.</summary>
+    internal CancellationTokenSource BeginTurn(Guid turnId, CancellationToken cancellationToken)
+    {
+        if (turnId == Guid.Empty)
+            throw new ArgumentException("The turn ID is required.", nameof(turnId));
+
+        var turnCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (sync)
+        {
+            if (activeCancellation is not null)
+            {
+                turnCancellation.Dispose();
+                throw new InvalidOperationException("An audio assistant turn is already active.");
+            }
+
+            activeTurnId = turnId;
+            activeCancellation = turnCancellation;
+            Volatile.Write(ref busy, 1);
+        }
+        return turnCancellation;
+    }
+
+    /// <summary>Cancels the active turn once and returns its identifier.</summary>
+    internal bool TryCancel(out Guid turnId)
+    {
+        lock (sync)
+        {
+            turnId = activeTurnId;
+            if (activeCancellation is null || activeCancellation.IsCancellationRequested)
+                return false;
+
+            activeCancellation.Cancel();
+            return true;
+        }
+    }
+
+    /// <summary>Marks the specified turn complete.</summary>
+    internal void Complete(Guid turnId)
+    {
+        lock (sync)
+        {
+            if (activeTurnId != turnId)
+                return;
+
+            activeTurnId = Guid.Empty;
+            activeCancellation = null;
+            Volatile.Write(ref busy, 0);
+        }
+    }
+
+    /// <summary>Cancels an active turn during session disposal.</summary>
+    internal void CancelActive()
+    {
+        lock (sync)
+        {
+            activeCancellation?.Cancel();
         }
     }
 }

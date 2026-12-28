@@ -9,6 +9,9 @@ public sealed class AudioChatOptions
     public string WhisperModelPath { get; set; } = string.Empty;
     public string PiperExecutablePath { get; set; } = "piper";
     public string PiperModelPath { get; set; } = string.Empty;
+    public string DefaultLocale { get; set; } = "de-DE";
+    public Dictionary<string, AudioChatPiperVoiceOptions> PiperVoices { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
     public string VisemeAnalyzerExecutablePath { get; set; } = "rhubarb";
     public int VisemeAnalyzerTimeoutSeconds { get; set; } = 30;
     public int VisemeAnalyzerThreadCount { get; set; } = 1;
@@ -21,6 +24,25 @@ public sealed class AudioChatOptions
     public int MaximumChunkBytes { get; set; } = 32 * 1024;
     public int BufferedChunkCapacity { get; set; } = 32;
     public int PlaybackAcknowledgementTimeoutSeconds { get; set; } = 120;
+}
+
+/// <summary>Configures one exact locale and Piper voice model.</summary>
+public sealed class AudioChatPiperVoiceOptions
+{
+    /// <summary>Gets or sets the Piper ONNX model path.</summary>
+    public string ModelPath { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the stable voice profile identifier.</summary>
+    public string VoiceProfileId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the model checksum.</summary>
+    public string ModelChecksum { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the phoneme alphabet emitted by the model.</summary>
+    public string PhonemeAlphabet { get; set; } = "piper";
+
+    /// <summary>Gets or sets the mapping profile version.</summary>
+    public int MappingVersion { get; set; } = 1;
 }
 
 internal sealed record AudioRuntimeComponentStatus(bool IsReady, string? Issue);

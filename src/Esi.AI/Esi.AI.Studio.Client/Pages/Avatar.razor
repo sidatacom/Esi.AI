@@ -1,0 +1,411 @@
+@page "/appterminal/avatar"
+@rendermode InteractiveWebAssembly
+@using Esi.AI.Module.Avatar
+@using Esi.AI.Models
+@using Esi.AI.Studio.Contracts
+@using static Microsoft.AspNetCore.Components.Web.RenderMode
+@using Microsoft.Extensions.Localization
+@namespace Esi.AI.Studio.Client.Pages
+@implements IAsyncDisposable
+
+@inject IDataService DataService
+@inject IAudioChatClientService AudioChatClient
+@inject IJSRuntime JSRuntime
+@inject ILogger<Avatar> Logger
+@inject IStringLocalizer<AvatarResources> Localizer
+@inject IConfiguration ConfigurationRoot
+
+<PageTitle>@Localizer["Avatar_Page_Title"]</PageTitle>
+
+<main class="avatar-page">
+    <header class="avatar-header">
+        <div>
+            <p class="avatar-eyebrow">@Localizer["Avatar_Eyebrow"]</p>
+            <h1>@Localizer["Avatar_Page_Title"]</h1>
+            <p class="avatar-subtitle">@Localizer["Avatar_Subtitle"]</p>
+        </div>
+    </header>
+
+    <div class="avatar-layout">
+        <section class="avatar-stage" aria-label="@Localizer["Avatar_Character_Label"]">
+            <canvas id="avatar-canvas"
+                    class="avatar-canvas"
+                    role="img"
+                    aria-label="@Localizer["Avatar_Character_Label"]"></canvas>
+
+            @if (!string.IsNullOrWhiteSpace(_avatarModelMessage))
+            {
+                <p class="avatar-model-message" role="status">@_avatarModelMessage</p>
+            }
+
+            <p class="avatar-status" role="status">
+                @if (_isStarting)
+                {
+                    <span>Empfang wird gestartet…</span>
+                }
+                else if (_isSpeaking)
+                {
+                    @Localizer["Avatar_Status_Speaking"]
+                }
+                else if (_isThinking)
+                {
+                    @Localizer["Avatar_Status_Thinking"]
+                }
+                else
+                {
+                    @Localizer["Avatar_Status_Ready"]
+                }
+            </p>
+
+            <button class="btn btn-outline-primary avatar-greeting-button"
+                    type="button"
+                    disabled="@(!_avatarReady || _session is not null)"
+                    @onclick="StartAudioAsync">
+                @( _session is null ? "Empfang starten" : "Empfang aktiv" )
+            </button>
+        </section>
+
+        <section class="avatar-conversation" aria-labelledby="avatar-conversation-title">
+            <h2 id="avatar-conversation-title">@Localizer["Avatar_Conversation_Title"]</h2>
+            <div class="avatar-messages" aria-live="polite" aria-relevant="additions">
+                @foreach (var entry in _displayedMessages)
+                {
+                    <article class="avatar-message @(entry.IsAssistant ? "avatar-message--assistant" : "avatar-message--visitor")">
+                        <strong>@(entry.IsAssistant ? Localizer["Avatar_Assistant_Label"] : Localizer["Avatar_Visitor_Label"])</strong>
+                        <p>@entry.Content</p>
+                    </article>
+                }
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <p class="avatar-error" role="alert">@_errorMessage</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(_speechErrorMessage))
+            {
+                <p class="avatar-error" role="status">@_speechErrorMessage</p>
+            }
+
+            <p class="avatar-disclaimer">@Localizer["Avatar_Disclaimer"]</p>
+        </section>
+    </div>
+</main>
+
+@code {
+    private readonly List<AvatarConversationMessage> _history = [];
+    private readonly List<ChatEntry> _displayedMessages = [];
+    private IJSObjectReference? _avatarSceneModule;
+    private IJSObjectReference? _microphoneModule;
+    private DotNetObjectReference<Avatar>? _dotNetReference;
+    private AudioChatSessionInfo? _session;
+    private PersistedChat? _chat;
+    private readonly Dictionary<Guid, (int LastSequence, int LastPlayedSequence)> _playbackQueue = [];
+    private readonly SemaphoreSlim _playbackGate = new(1, 1);
+    private string? _errorMessage;
+    private string? _avatarModelMessage;
+    private string? _speechErrorMessage;
+    private bool _avatarReady;
+    private bool _isStarting;
+    private bool _isSpeaking;
+    private bool _isThinking;
+
+    protected override void OnInitialized()
+    {
+        AddDisplayedMessage(true, Localizer["Avatar_Greeting"]);
+        AudioChatClient.AudioChat_State += HandleStateAsync;
+        AudioChatClient.AudioChat_Transcript += HandleTranscriptAsync;
+        AudioChatClient.AudioChat_Text += HandleTextAsync;
+        AudioChatClient.AudioChat_AudioChunk += HandleAudioChunkAsync;
+        AudioChatClient.AudioChat_PlaybackReady += HandlePlaybackReadyAsync;
+        AudioChatClient.AudioChat_TurnCompleted += HandleTurnCompletedAsync;
+        AudioChatClient.AudioChat_TurnCancelled += HandleTurnCancelledAsync;
+        AudioChatClient.AudioChat_Error += HandleAudioErrorAsync;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var modelUrl = ConfigurationRoot["Avatar:ModelUrl"];
+        if (string.IsNullOrWhiteSpace(modelUrl))
+        {
+            _avatarModelMessage = Localizer["Avatar_Model_Not_Configured"];
+        }
+        else
+        {
+            try
+            {
+                _avatarSceneModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                    "import",
+                    "./_content/Esi.AI.Module.Avatar/js/avatar-runtime/avatarScene.js");
+                _avatarReady = await _avatarSceneModule.InvokeAsync<bool>(
+                    "initialize",
+                    "avatar-canvas",
+                    modelUrl);
+                _microphoneModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                    "import",
+                    "./_content/Esi.AI.Module.Avatar/js/avatarMicrophone.js");
+            }
+            catch (JSException exception)
+            {
+                Logger.LogWarning("Avatar 3D model could not be loaded: {ErrorType}.", exception.GetType().Name);
+                _avatarModelMessage = Localizer["Avatar_Model_Load_Failed"];
+            }
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task StartAudioAsync()
+    {
+        _isStarting = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            _errorMessage = null;
+            _speechErrorMessage = null;
+            var unlockAudioTask = _avatarSceneModule!
+                .InvokeVoidAsync("unlockAudio", "avatar-canvas")
+                .AsTask();
+            var readiness = await AudioChatClient.AudioChat_ReadinessAsync();
+            if (!readiness.IsReady)
+                throw new InvalidOperationException(readiness.WhisperIssue ?? readiness.PiperIssue ?? readiness.ConfigurationIssue);
+
+            var loaded = await DataService.LoadedModel_ReadAsync();
+            if (!loaded.IsModelLoaded || string.IsNullOrWhiteSpace(loaded.ModelPath))
+            {
+                var modelIdText = ConfigurationRoot["Avatar:ModelId"];
+                var configurationIdText = ConfigurationRoot["Avatar:ConfigurationId"];
+                if (!Guid.TryParse(modelIdText, out var modelId) ||
+                    !Guid.TryParse(configurationIdText, out var configurationId))
+                {
+                    throw new InvalidOperationException(
+                        "No Studio model is loaded and Avatar:ModelId/Avatar:ConfigurationId are not configured.");
+                }
+
+                loaded = await DataService.LoadConfiguredModelAsync(
+                    new ApplicationModelLoadRequest(modelId, configurationId));
+                if (!loaded.IsModelLoaded || string.IsNullOrWhiteSpace(loaded.ModelPath))
+                    throw new InvalidOperationException("The configured Studio avatar model could not be loaded.");
+            }
+
+            _chat = await DataService.Chat_CreateAsync(new CreateChatRequest("Avatar reception"));
+            _session = await AudioChatClient.AudioChat_StartAsync(new AudioChatStartRequest(
+                _chat.Id,
+                loaded.ModelPath,
+                loaded.Backend,
+                loaded.BackendVariantId));
+            _dotNetReference = DotNetObjectReference.Create(this);
+            await unlockAudioTask;
+            await _microphoneModule!.InvokeVoidAsync(
+                "start",
+                _session.SampleRate,
+                _session.MaximumChunkBytes,
+                _dotNetReference);
+        }
+        catch (InvalidOperationException exception)
+        {
+            Logger.LogError("Avatar chat configuration is invalid: {ErrorType}.", exception.GetType().Name);
+            _errorMessage = exception.Message;
+        }
+        catch (JSException exception)
+        {
+            Logger.LogError("Avatar microphone initialization failed: {ErrorType}.", exception.GetType().Name);
+            _errorMessage = $"{Localizer["Avatar_Error_Speech"]} {exception.Message}";
+        }
+        finally
+        {
+            _isStarting = false;
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnMicrophoneChunkAsync(byte[] pcm)
+    {
+        if (_session is null)
+            return;
+
+        await AudioChatClient.AudioChat_AudioChunkAsync(
+            new AudioChatAudioChunkRequest(_session.SessionId, pcm));
+    }
+
+    [JSInvokable]
+    public async Task OnMicrophoneErrorAsync(string message)
+    {
+        _errorMessage = message;
+        if (_session is not null)
+        {
+            await AudioChatClient.AudioChat_StopAsync(_session.SessionId);
+            _session = null;
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private Task HandleStateAsync(AudioChatStateUpdate update)
+    {
+        if (_session?.SessionId != update.SessionId)
+            return Task.CompletedTask;
+
+        _isSpeaking = update.State is "speaking" or "awaiting-playback";
+        _isThinking = update.State is "transcribing" or "responding";
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task HandleTranscriptAsync(AudioChatTranscriptUpdate update)
+    {
+        if (_session?.SessionId == update.SessionId)
+        {
+            AddDisplayedMessage(false, update.Text);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private Task HandleTextAsync(AudioChatTextUpdate update)
+    {
+        if (_session?.SessionId == update.SessionId)
+        {
+            var existing = _displayedMessages.LastOrDefault(entry => entry.IsAssistant && entry.TurnId == update.TurnId);
+            if (existing is null)
+                AddDisplayedMessage(true, update.Delta, update.TurnId);
+            else
+                existing.Content += update.Delta;
+            return InvokeAsync(StateHasChanged);
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleAudioChunkAsync(AudioChatAudioChunk chunk)
+    {
+        if (_session?.SessionId != chunk.SessionId || chunk.VisemeFrames is null || _avatarSceneModule is null)
+            return;
+
+        await _playbackGate.WaitAsync();
+        try
+        {
+            await _avatarSceneModule.InvokeAsync<bool>(
+                "playAudioWithVisemes",
+                "avatar-canvas",
+                chunk.Data,
+                chunk.AudioDurationMilliseconds,
+                chunk.VisemeFrames,
+                chunk.TurnId.GetHashCode() is var value && value > 0 ? value : 1);
+            if (_playbackQueue.TryGetValue(chunk.TurnId, out var queue))
+                _playbackQueue[chunk.TurnId] = (queue.LastSequence, chunk.Sequence);
+            else
+                _playbackQueue[chunk.TurnId] = (int.MaxValue, chunk.Sequence);
+            await CompletePlaybackIfReadyAsync(chunk.TurnId);
+        }
+        catch (JSException exception)
+        {
+            Logger.LogError("Avatar audio playback failed: {ErrorType}.", exception.GetType().Name);
+            _speechErrorMessage = Localizer["Avatar_Error_Speech"];
+            await InvokeAsync(StateHasChanged);
+        }
+        finally
+        {
+            _playbackGate.Release();
+        }
+    }
+
+    private Task HandlePlaybackReadyAsync(AudioChatPlaybackReady ready)
+    {
+        if (_session?.SessionId != ready.SessionId)
+            return Task.CompletedTask;
+
+        var played = _playbackQueue.TryGetValue(ready.TurnId, out var current)
+            ? current.LastPlayedSequence
+            : -1;
+        _playbackQueue[ready.TurnId] = (ready.LastSequence, played);
+        return CompletePlaybackIfReadyAsync(ready.TurnId);
+    }
+
+    private async Task CompletePlaybackIfReadyAsync(Guid turnId)
+    {
+        if (_session is null ||
+            !_playbackQueue.TryGetValue(turnId, out var queue) ||
+            queue.LastPlayedSequence != queue.LastSequence)
+        {
+            return;
+        }
+
+        if (await AudioChatClient.AudioChat_PlaybackCompletedAsync(_session.SessionId, turnId))
+        {
+            _playbackQueue.Remove(turnId);
+        }
+    }
+
+    private Task HandleTurnCompletedAsync(AudioChatTurnCompleted completed) =>
+        Task.CompletedTask;
+
+    private async Task HandleTurnCancelledAsync(AudioChatTurnCancelled cancelled)
+    {
+        if (_session?.SessionId != cancelled.SessionId || _avatarSceneModule is null)
+            return;
+
+        await _avatarSceneModule.InvokeVoidAsync("stopAudio", "avatar-canvas");
+        _playbackQueue.Remove(cancelled.TurnId);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task HandleAudioErrorAsync(AudioChatError error)
+    {
+        if (_session?.SessionId == error.SessionId)
+        {
+            _errorMessage = error.Message;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void AddDisplayedMessage(bool isAssistant, string content, Guid? turnId = null)
+    {
+        _displayedMessages.Add(new ChatEntry(isAssistant, content, turnId));
+        if (_displayedMessages.Count > 20)
+        {
+            _displayedMessages.RemoveAt(0);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        AudioChatClient.AudioChat_State -= HandleStateAsync;
+        AudioChatClient.AudioChat_Transcript -= HandleTranscriptAsync;
+        AudioChatClient.AudioChat_Text -= HandleTextAsync;
+        AudioChatClient.AudioChat_AudioChunk -= HandleAudioChunkAsync;
+        AudioChatClient.AudioChat_PlaybackReady -= HandlePlaybackReadyAsync;
+        AudioChatClient.AudioChat_TurnCompleted -= HandleTurnCompletedAsync;
+        AudioChatClient.AudioChat_TurnCancelled -= HandleTurnCancelledAsync;
+        AudioChatClient.AudioChat_Error -= HandleAudioErrorAsync;
+        if (_microphoneModule is not null && _dotNetReference is not null)
+        {
+            await _microphoneModule.InvokeVoidAsync("stop", _dotNetReference);
+            await _microphoneModule.DisposeAsync();
+        }
+        if (_session is not null)
+            await AudioChatClient.AudioChat_StopAsync(_session.SessionId);
+        _dotNetReference?.Dispose();
+        if (_avatarSceneModule is not null)
+        {
+            try
+            {
+                await _avatarSceneModule.InvokeVoidAsync("dispose", "avatar-canvas");
+                await _avatarSceneModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        _playbackGate.Dispose();
+    }
+
+    private sealed class ChatEntry(bool isAssistant, string content, Guid? turnId = null)
+    {
+        public bool IsAssistant { get; } = isAssistant;
+        public string Content { get; set; } = content;
+        public Guid? TurnId { get; } = turnId;
+    }
+}

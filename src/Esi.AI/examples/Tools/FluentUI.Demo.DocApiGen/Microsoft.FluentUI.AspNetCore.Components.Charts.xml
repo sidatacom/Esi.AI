@@ -74,6 +74,11 @@
             or total value related to the data represented by the chart.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentDonutChart.Order">
+            <summary>
+            Gets or sets the order used to render donut chart segments and legends.
+            </summary>
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase">
             <summary>
             Abstract base class for FluentUI chart components that use Cartesian axes (x/y).
@@ -185,6 +190,12 @@
             use <c>DateTickValues</c> instead.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.DateTickValues">
+            <summary>
+            Gets or sets the explicit set of x-axis tick values to render when the chart uses a date x-axis.
+            For numeric axes, use <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.TickValues"/> instead.
+            </summary>
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.TickFormat">
             <summary>
             Gets or sets a d3-time-format specifier string (e.g. <c>"%m/%d"</c>, <c>"%Y-%m"</c>) for date x-axis tick labels.
@@ -252,10 +263,102 @@
             Only applicable when the x-axis uses a date/time scale.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.UseUTC">
+            <summary>
+            Gets or sets a value indicating whether date axes display values in UTC instead of the
+            user's local timezone.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.XAxisCategoryOrder">
+            <summary>
+            Gets or sets the sort order applied to a categorical X axis domain.
+            Charts with non-categorical x-axes ignore this. Defaults to <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartCategoryOrder.Default"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.XAxisScaleType">
+            <summary>
+            Gets or sets the scale type applied to a continuous numeric X axis.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.YAxisScaleType">
+            <summary>
+            Gets or sets the scale type applied to the primary numeric Y axis.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.SecondaryYAxisScaleType">
+            <summary>
+            Gets or sets the scale type applied to a secondary numeric Y axis, when present.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.XAxisInnerPadding">
+            <summary>
+            Gets or sets the fractional inner padding (0–1) between bands on a categorical X axis.
+            Applies to categorical bar charts.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.XAxisOuterPadding">
+            <summary>
+            Gets or sets the fractional outer padding (0–1) around the first and last bands on a
+            categorical X axis. Applies to categorical bar charts.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.YAxisTickValues">
+            <summary>
+            Gets or sets the explicit set of y-axis tick values to render.
+            When set, only the specified values appear as tick marks instead of the auto-generated ones.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.NoOfCharsToTruncate">
+            <summary>
+            Gets or sets the maximum number of characters shown in x-axis labels when
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.ShowXAxisLabelsTooltip"/> is enabled. Longer labels are truncated and the full
+            text is available on hover.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.LineStrokeWidth">
+            <summary>
+            Gets or sets the pixel width of an overlaid line stroke, when the chart renders one.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.LineStrokeDasharray">
+            <summary>
+            Gets or sets the dash pattern applied to an overlaid line stroke.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.LineStrokeDashoffset">
+            <summary>
+            Gets or sets the dash offset applied to an overlaid line stroke.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.LineStrokeLinecap">
+            <summary>
+            Gets or sets the line cap style applied to an overlaid line stroke.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.LineBorderWidth">
+            <summary>
+            Gets or sets the pixel width of the border drawn around an overlaid line.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.LineBorderColor">
+            <summary>
+            Gets or sets the color of the border drawn around an overlaid line.
+            </summary>
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.TickValuesJson">
             <summary>
             Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.TickValues"/> to a JSON array string for the web component attribute.
-            Overridden by <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGanttChart"/> to also handle date tick values.
+            </summary>
+            <remarks>
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.DateTickValues"/> is normalized through <see cref="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue.ToUtcDateTimeOffset(System.DateTime)"/>,
+            the same date policy used for chart data points, so a <see cref="F:System.DateTimeKind.Unspecified"/> tick
+            value lines up with an <see cref="F:System.DateTimeKind.Unspecified"/> data point instead of drifting by the
+            server's local UTC offset.
+            </remarks>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.YAxisTickValuesJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.YAxisTickValues"/> to a JSON array string for the web component attribute.
             </summary>
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentCartesianChartBase.DateLocalizeOptionsJson">
@@ -288,12 +391,27 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJsonSerializerContext.IEnumerableString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJsonSerializerContext.ListDouble">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJsonSerializerContext.ListString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJsonSerializerContext.StringArray">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
@@ -340,6 +458,21 @@
             Gets or sets the title text displayed on the chart.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.TitleAlign">
+            <summary>
+            Gets or sets the horizontal alignment of the chart title.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.TitlePosition">
+            <summary>
+            Gets or sets the position of the chart title.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.LegendPosition">
+            <summary>
+            Gets or sets the position of the chart legend.
+            </summary>
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.HideLegends">
             <summary>
             Gets or sets a value indicating whether legends are hidden in the component output.
@@ -357,7 +490,9 @@
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.LegendListLabel">
             <summary>
-            Gets or sets the label displayed for the legend list.
+            Gets or sets the label displayed for the legend list. The legend renders it as the listbox aria-label,
+            falling back to "Chart legend" when unset. It is accessibility-only; it does not display visible text or alter
+            legend layout.
             </summary>
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.RoundedCorners">
@@ -376,9 +511,6 @@
             Gets or sets the height of the chart. Accepts any valid CSS size value (e.g. <c>"300px"</c>, <c>"50vh"</c>).
             When <see langword="null"/>, the chart sizes itself automatically.
             </summary>
-        </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.StyleValue">
-            <summary />
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.AllowMultipleLegendSelection">
             <summary>
@@ -400,6 +532,9 @@
             via a JavaScript bridge, replacing the default tooltip body.
             The <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.TooltipContext"/> argument contains the data for the hovered element.
             </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.StyleValue">
+            <summary />
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.HasTooltipTemplate">
             <summary>
@@ -489,51 +624,205 @@
             When not set, the bar height is calculated automatically.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGanttChart.DateTickValues">
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart">
             <summary>
-            Gets or sets the explicit set of x-axis tick values to render when the chart uses a
-            <b>date</b> x-axis. When set, only the specified dates appear as tick marks instead of
-            the auto-generated ones.
-            For numeric axes, use the base-class <c>TickValues</c> property instead.
+            FluentGaugeChart displays progress or ranges on a semicircular gauge.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGanttChart.TickValuesJson">
-            <inheritdoc />
-            <remarks>
-            When <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGanttChart.DateTickValues"/> is set, dates are converted to Unix millisecond timestamps
-            before serialisation so the web component receives the expected numeric format.
-            </remarks>
-        </member>
-        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis">
-            <summary>
-            A FluentHorizontalBarChartWithAxis is a component that displays data in a horizontal bar chart format with an axis.
-            </summary>
-        </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
             <summary />
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.ClassValue">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.ClassValue">
             <summary />
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.ChartData">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.Segments">
             <summary>
-            Gets or sets the data for the horizontal bar chart.
+            Gets or sets the segments rendered by the gauge chart.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.EnableGradient">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.ChartValue">
             <summary>
-            Gets or sets a value indicating whether a gradient fill is applied to the bars, arcs or areas.
+            Gets or sets the current gauge value.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.UseSingleColor">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.MinValue">
             <summary>
-            Gets or sets whether to use a single color for all bars in the chart.
+            Gets or sets the minimum value shown on the gauge scale.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.BarHeight">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.MaxValue">
             <summary>
-            Gets or sets the fixed height of each individual bar in pixels.
-            When not set, the bar height is calculated automatically.
+            Gets or sets the optional maximum value shown on the gauge scale.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.Sublabel">
+            <summary>
+            Gets or sets the optional label rendered below the center value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.HideMinMax">
+            <summary>
+            Gets or sets a value indicating whether the min and max labels are hidden.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.ChartValueFormat">
+            <summary>
+            Gets or sets the format used for the center value label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.ChartValueFormatTemplate">
+            <summary>
+            Gets or sets the template used to format the center value label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.Variant">
+            <summary>
+            Gets or sets the variant of the gauge chart. This only affects the rendering of the data in the callout and does
+            not affect the data and/or rendering itself.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart.EnableGradient">
+            <summary>
+            Gets or sets a value indicating whether gradient fills are enabled for the segments.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart">
+            <summary>
+            FluentGroupedVerticalBarChart displays data as clusters of vertical bars grouped by category,
+            allowing comparison of multiple series side by side within each category.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.ChartData">
+            <summary>
+            Gets or sets the data for the grouped vertical bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.BarWidth">
+            <summary>
+            Gets or sets the width of each bar. Use <see langword="null"/> to fill the available band automatically.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.MaxBarWidth">
+            <summary>
+            Gets or sets the maximum width of each bar when its width is calculated automatically.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.UseSingleColor">
+            <summary>
+            Gets or sets a value indicating whether the first resolved series color is used for every bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.EnableGradient">
+            <summary>
+            Gets or sets a value indicating whether a gradient fill is applied to the bars.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.Colors">
+            <summary>
+            Gets or sets the ordered color palette used when a data point does not provide a color.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.CalloutVariant">
+            <summary>
+            Gets or sets a value indicating whether the callout aggregates all values in the group (stack)
+            rather than showing only the hovered bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.ColorsJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGroupedVerticalBarChart.Colors"/> to a JSON array string for the web component attribute.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart">
+            <summary>
+            FluentHeatMapChart displays data as a colored Cartesian grid.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.ChartData">
+            <summary>
+            Gets or sets the data for the heat map chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.DomainValuesForColorScale">
+            <summary>
+            Gets or sets the control points used for the color scale domain.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.RangeValuesForColorScale">
+            <summary>
+            Gets or sets the colors mapped to <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.DomainValuesForColorScale"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.XAxisDateFormatString">
+            <summary>
+            Gets or sets the d3 time-format string used for x-axis date labels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.YAxisDateFormatString">
+            <summary>
+            Gets or sets the d3 time-format string used for y-axis date labels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.XAxisNumberFormatString">
+            <summary>
+            Gets or sets the d3 number-format string used for x-axis numeric labels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.YAxisNumberFormatString">
+            <summary>
+            Gets or sets the d3 number-format string used for y-axis numeric labels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.YAxisTickLabelMaxWidth">
+            <summary>
+            Gets or sets the maximum width for y-axis tick labels before truncation.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.SortOrder">
+            <summary>
+            Gets or sets the default sort order applied to string axis labels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.XAxisStringLabels">
+            <summary>
+            Gets or sets the dictionary of x-axis string keys to display labels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.YAxisStringLabels">
+            <summary>
+            Gets or sets the dictionary of y-axis string keys to display labels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.DomainValuesForColorScaleJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.DomainValuesForColorScale"/> to a JSON array string for the web component attribute.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.RangeValuesForColorScaleJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.RangeValuesForColorScale"/> to a JSON array string for the web component attribute.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.XAxisStringLabelsJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.XAxisStringLabels"/> to a JSON object string for the web component attribute.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.YAxisStringLabelsJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHeatMapChart.YAxisStringLabels"/> to a JSON object string for the web component attribute.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChart">
@@ -572,6 +861,11 @@
             Gets or sets a value indicating whether the ratio is hidden in the component output.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChart.ShowLegendForSinglePointBar">
+            <summary>
+            Gets or sets a value indicating whether the legend is shown when each bar has a single data point.
+            </summary>
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChart.ChartDataMode">
             <summary>
             Gets or sets the chart data mode. Accepted values are <c>"default"</c>, <c>"fraction"</c>, and <c>"percentage"</c>.
@@ -580,6 +874,389 @@
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChart.HasRenderableData">
             <summary>
             Gets a value indicating whether the component has data that can be rendered safely.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis">
+            <summary>
+            A FluentHorizontalBarChartWithAxis is a component that displays data in a horizontal bar chart format with an axis.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.ChartData">
+            <summary>
+            Gets or sets the data for the horizontal bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.EnableGradient">
+            <summary>
+            Gets or sets a value indicating whether a gradient fill is applied to the bars, arcs or areas.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.UseSingleColor">
+            <summary>
+            Gets or sets whether to use a single color for all bars in the chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentHorizontalBarChartWithAxis.BarHeight">
+            <summary>
+            Gets or sets the fixed height of each individual bar in pixels.
+            When not set, the bar height is calculated automatically.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart">
+            <summary>
+            FluentLineChart displays data as one or more connected line series on Cartesian axes.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.ChartData">
+            <summary>
+            Gets or sets the data for the line chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.ShowMarkers">
+            <summary>
+            Gets or sets a value indicating whether markers are rendered for individual points.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.AllowMultipleShapesForPoints">
+            <summary>
+            Gets or sets a value indicating whether multiple point shapes may be used across series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.CalloutVariant">
+            <summary>
+            Gets or sets a value indicating whether the callout aggregates all values in the group (stack)
+            rather than showing only the hovered bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.ColorFillBars">
+            <summary>
+            Gets or sets the optional colored bars rendered behind x-axis ranges.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.YAxisTickLabelMaxWidth">
+            <summary>
+            Gets or sets the maximum width for the primary y-axis tick labels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.SecondaryYAxisTitle">
+            <summary>
+            Gets or sets the label rendered beside the secondary y-axis when one or more series use
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.UseSecondaryYScale"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.Annotations">
+            <summary>
+            Gets or sets the pre-serialized JSON payload passed to the web component's
+            <c>annotations</c> attribute.
+            The value must match the TypeScript <c>ChartAnnotation[]</c> shape.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.EventAnnotationProps">
+            <summary>
+            Gets or sets the pre-serialized JSON payload passed to the web component's
+            <c>event-annotation-props</c> attribute.
+            The value must match the TypeScript <c>LineChartEventAnnotationProps</c> shape.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.ColorFillBarsJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentLineChart.ColorFillBars"/> to a JSON array string for the web component attribute.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart">
+            <summary>
+            FluentPolarChart displays data using radial and angular axes.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.ChartData">
+            <summary>
+            Gets or sets the data for the polar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.ShowMarkers">
+            <summary>
+            Gets or sets a value indicating whether markers are shown for each point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.EnableMultiValueCallout">
+            <summary>
+            Gets or sets a value indicating whether grouped multi-value tooltips are enabled.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.Shape">
+            <summary>
+            Gets or sets the grid outline shape.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.Direction">
+            <summary>
+            Gets or sets the angular rendering direction.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.Hole">
+            <summary>
+            Gets or sets the size of the inner hole as a ratio from 0 to 1.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.RadialAxis">
+            <summary>
+            Gets or sets the radial axis options.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.AngularAxis">
+            <summary>
+            Gets or sets the angular axis options.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.Margins">
+            <summary>
+            Gets or sets explicit chart margins in pixels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.DateLocalizeOptions">
+            <summary>
+            Gets or sets the locale-aware date formatting options for date axis values.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.UseUTC">
+            <summary>
+            Gets or sets a value indicating whether date axis values are formatted in UTC.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.RadialAxisJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.RadialAxis"/> to a JSON object string for the web component attribute.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.AngularAxisJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.AngularAxis"/> to a JSON object string for the web component attribute.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.MarginsJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.Margins"/> to a JSON object string for the web component attribute.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.DateLocalizeOptionsJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentPolarChart.DateLocalizeOptions"/> to a JSON object string for the web component attribute.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSankeyChart">
+            <summary>
+            FluentSankeyChart displays flow values between linked nodes.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSankeyChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSankeyChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSankeyChart.ChartData">
+            <summary>
+            Gets or sets the data for the sankey chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSankeyChart.PathColor">
+            <summary>
+            Gets or sets the optional stroke color applied to chart paths.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentScatterChart">
+            <summary>
+            FluentScatterChart displays data as one or more scatter series on Cartesian axes.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentScatterChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentScatterChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentScatterChart.ChartData">
+            <summary>
+            Gets or sets the data for the scatter chart.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSparklineChart">
+            <summary>
+            FluentSparklineChart displays compact trend data as a sparkline.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSparklineChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSparklineChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSparklineChart.ChartData">
+            <summary>
+            Gets or sets the data for the sparkline chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSparklineChart.Variant">
+            <summary>
+            Gets or sets the rendering variant used by the sparkline chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSparklineChart.Color">
+            <summary>
+            Gets or sets the optional chart color override.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSparklineChart.ShowLegend">
+            <summary>
+            Gets or sets a value indicating whether the legend is shown.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentSparklineChart.ValueTextWidth">
+            <summary>
+            Gets or sets the optional width reserved for the value text.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart">
+            <summary>
+            FluentVerticalBarChart displays data as a series of vertical bars, optionally overlaid with a line series.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.ChartData">
+            <summary>
+            Gets or sets the data for the vertical bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.BarWidth">
+            <summary>
+            Gets or sets the width of each bar. Use <see langword="null"/> to fill the available band automatically.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.MaxBarWidth">
+            <summary>
+            Gets or sets the maximum width of each bar when its width is calculated automatically.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.UseSingleColor">
+            <summary>
+            Gets or sets a value indicating whether the first resolved series color is used for every bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.EnableGradient">
+            <summary>
+            Gets or sets a value indicating whether a gradient fill is applied to the bars.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.Colors">
+            <summary>
+            Gets or sets the ordered color palette used when a data point does not provide a color.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.SecondaryYAxisTitle">
+            <summary>
+            Gets or sets the label rendered beside the secondary y-axis.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.LineLegendText">
+            <summary>
+            Gets or sets the legend text for the overlaid line series, when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.LineData"/>
+            values are supplied.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.LineLegendColor">
+            <summary>
+            Gets or sets the color of the overlaid line series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.ColorsJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalBarChart.Colors"/> to a JSON array string for the web component attribute.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart">
+            <summary>
+            FluentVerticalStackedBarChart displays data as a series of vertically stacked bars,
+            where each bar is divided into segments representing a part-to-whole relationship.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.ChartData">
+            <summary>
+            Gets or sets the data for the vertical stacked bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.BarWidth">
+            <summary>
+            Gets or sets the width of each bar. Use <see langword="null"/> to fill the available band automatically.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.MaxBarWidth">
+            <summary>
+            Gets or sets the maximum width of each bar when its width is calculated automatically.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.UseSingleColor">
+            <summary>
+            Gets or sets a value indicating whether the first resolved series color is used for every bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.EnableGradient">
+            <summary>
+            Gets or sets a value indicating whether a gradient fill is applied to the bars.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.Colors">
+            <summary>
+            Gets or sets the ordered color palette used when a data point does not provide a color.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.SecondaryYAxisTitle">
+            <summary>
+            Gets or sets the label rendered beside the secondary y-axis.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.BarGapMax">
+            <summary>
+            Gets or sets the maximum gap in pixels between bars when computed automatically.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.CalloutVariant">
+            <summary>
+            Gets or sets a value indicating whether the callout aggregates all values in the group (stack)
+            rather than showing only the hovered bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.ColorsJson">
+            <summary>
+            Serializes <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentVerticalStackedBarChart.Colors"/> to a JSON array string for the web component attribute.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.AreaChartMode">
@@ -595,6 +1272,36 @@
         <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.AreaChartMode.Tozeroy">
             <summary>
             Non-stacked — each area fills independently from y = 0 to its own line.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.CalloutVariant">
+            <summary>
+            Controls how the callout displays x-axis data points when multiple series are present for the same x value.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.CalloutVariant.Single">
+            <summary>
+            Single — each callout contains only the data point for that x value.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.CalloutVariant.Stacked">
+            <summary>
+            Stacked — each callout contains all the data points for that x value, stacked on top of each other.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisScaleType">
+            <summary>
+            Specifies the scale type used for a continuous numeric chart axis.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisScaleType.Default">
+            <summary>
+            Use a linear scale.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisScaleType.Log">
+            <summary>
+            Use a logarithmic scale.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartCategoryOrder">
@@ -698,6 +1405,67 @@
             Sort categories based on the median value of their associated data
             points in descending order (from largest to smallest median).
             </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartLegendPosition">
+            <summary>Specifies the position of a chart legend.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartLegendPosition.Top">
+            <summary>Render the legend above the chart.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartLegendPosition.Bottom">
+            <summary>Render the legend below the chart.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartLegendPosition.Start">
+            <summary>Render the legend at the start of the chart.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartLegendPosition.End">
+            <summary>Render the legend at the end of the chart.</summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartStrokeLinecap">
+            <summary>
+            Specifies the SVG line cap style applied to an overlaid line stroke.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartStrokeLinecap.Butt">
+            <summary>
+            The stroke ends abruptly at the edge of the last point.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartStrokeLinecap.Round">
+            <summary>
+            The stroke ends with a rounded cap centered on the last point.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartStrokeLinecap.Square">
+            <summary>
+            The stroke ends with a square cap that extends beyond the last point.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartStrokeLinecap.Inherit">
+            <summary>
+            The stroke cap is inherited from the parent element.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartTitleAlign">
+            <summary>Specifies the horizontal alignment of a chart title.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartTitleAlign.Start">
+            <summary>Align the title at the start of the chart.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartTitleAlign.Center">
+            <summary>Center the title.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartTitleAlign.End">
+            <summary>Align the title at the end of the chart.</summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartTitlePosition">
+            <summary>Specifies the position of a chart title.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartTitlePosition.Top">
+            <summary>Render the title above the chart.</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartTitlePosition.Bottom">
+            <summary>Render the title below the chart.</summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette">
             <summary>
@@ -946,6 +1714,66 @@
             Use a custom color specified by the <c>CustomColor</c> property on the data point.
             </summary>
         </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.DonutChartOrder">
+            <summary>
+            Specifies the order used to render donut chart segments and legends.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DonutChartOrder.Default">
+            <summary>
+            Render segments and legends in the order provided by the data source.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DonutChartOrder.Sorted">
+            <summary>
+            Render segments and legends sorted by value from largest to smallest.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartVariant">
+            <summary>
+            Specifies the visual variant used by the gauge chart.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartVariant.SingleSegment">
+            <summary>
+            Renders the gauge as a single tracked segment.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartVariant.MultipleSegments">
+            <summary>
+            Renders the gauge as multiple segments.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeValueFormat">
+            <summary>
+            Specifies how the gauge center value is formatted.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeValueFormat.Percentage">
+            <summary>
+            Displays the current value as a percentage of the total range.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeValueFormat.Fraction">
+            <summary>
+            Displays the current value as a fraction of the total range.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapSortOrder">
+            <summary>
+            Specifies how string axis labels are ordered in the heat map chart.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapSortOrder.None">
+            <summary>
+            Preserve the insertion order of string labels.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapSortOrder.Alphabetical">
+            <summary>
+            Sort string labels alphabetically in ascending order.
+            </summary>
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartVariant">
             <summary>
             Specifies which visual variant the<c> HorizontalBarChart</c> uses.
@@ -970,6 +1798,116 @@
         <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartVariant.SingleBar">
             <summary>
             Represents a single bar element, typically used in charting or data visualization scenarios.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisUnit">
+            <summary>
+            Specifies the angular unit used by a polar axis.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisUnit.Radians">
+            <summary>
+            Uses radians for angular values.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisUnit.Degrees">
+            <summary>
+            Uses degrees for angular values.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDirection">
+            <summary>
+            Specifies the angular rendering direction used by a polar chart.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDirection.Clockwise">
+            <summary>
+            Angles increase in the clockwise direction.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDirection.Counterclockwise">
+            <summary>
+            Angles increase in the counterclockwise direction.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartShape">
+            <summary>
+            Specifies the grid outline shape used by a polar chart.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartShape.Circle">
+            <summary>
+            Renders the grid using concentric circles.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartShape.Polygon">
+            <summary>
+            Renders the grid using concentric polygons.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineCurve">
+            <summary>
+            Specifies the interpolation curve used for a polar line.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineCurve.Linear">
+            <summary>
+            Renders straight line segments.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineCurve.Natural">
+            <summary>
+            Renders a smoothed natural spline.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineCurve.Step">
+            <summary>
+            Renders a step curve.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineCurve.StepAfter">
+            <summary>
+            Renders a step-after curve.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineCurve.StepBefore">
+            <summary>
+            Renders a step-before curve.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarSeriesType">
+            <summary>
+            Specifies the rendered series type for a polar chart series.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarSeriesType.AreaPolar">
+            <summary>
+            Renders the series as a filled polar area.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarSeriesType.LinePolar">
+            <summary>
+            Renders the series as a polar line.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarSeriesType.ScatterPolar">
+            <summary>
+            Renders the series as polar scatter markers.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineVariant">
+            <summary>
+            Specifies the sparkline rendering variant.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineVariant.Line">
+            <summary>
+            Renders the sparkline as a line.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineVariant.Area">
+            <summary>
+            Renders the sparkline as an area.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPaletteExtensions">
@@ -1082,6 +2020,76 @@
             </summary>
             <param name="value">The Gantt chart data payload.</param>
             <returns>A JSON string suitable for the <c>fluent-gantt-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment})">
+            <summary>
+            Serializes gauge chart segments using the gauge chart serializer context.
+            </summary>
+            <param name="value">The gauge chart segments.</param>
+            <returns>A JSON string suitable for the <c>fluent-gauge-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartData)">
+            <summary>
+            Serializes sparkline chart data using the sparkline chart serializer context.
+            </summary>
+            <param name="value">The sparkline chart data payload.</param>
+            <returns>A JSON string suitable for the <c>fluent-sparkline-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint})">
+            <summary>
+            Serializes vertical bar chart data using the vertical bar chart serializer context.
+            </summary>
+            <param name="value">The vertical bar chart data points.</param>
+            <returns>A JSON string suitable for the <c>fluent-vertical-bar-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartData})">
+            <summary>
+            Serializes grouped vertical bar chart data using the grouped vertical bar chart serializer context.
+            </summary>
+            <param name="value">The grouped vertical bar chart category collection.</param>
+            <returns>A JSON string suitable for the <c>fluent-grouped-vertical-bar-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartData})">
+            <summary>
+            Serializes vertical stacked bar chart data using the vertical stacked bar chart serializer context.
+            </summary>
+            <param name="value">The vertical stacked bar chart category collection.</param>
+            <returns>A JSON string suitable for the <c>fluent-vertical-stacked-bar-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries})">
+            <summary>
+            Serializes polar chart data using the polar chart serializer context.
+            </summary>
+            <param name="value">The polar chart series collection.</param>
+            <returns>A JSON string suitable for the <c>fluent-polar-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartData)">
+            <summary>
+            Serializes sankey chart data using the sankey chart serializer context.
+            </summary>
+            <param name="value">The sankey chart payload.</param>
+            <returns>A JSON string suitable for the <c>fluent-sankey-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries})">
+            <summary>
+            Serializes line chart data using the line chart serializer context.
+            </summary>
+            <param name="value">The line chart series collection.</param>
+            <returns>A JSON string suitable for the <c>fluent-line-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries})">
+            <summary>
+            Serializes scatter chart data using the scatter chart serializer context.
+            </summary>
+            <param name="value">The scatter chart series collection.</param>
+            <returns>A JSON string suitable for the <c>fluent-scatter-chart</c> component.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartJson.Serialize(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartData})">
+            <summary>
+            Serializes heat map chart data using the heat map chart serializer context.
+            </summary>
+            <param name="value">The heat map chart series collection.</param>
+            <returns>A JSON string suitable for the <c>fluent-heat-map-chart</c> component.</returns>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.AreaChartDataPoint">
             <summary>
@@ -1196,22 +2204,27 @@
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue">
             <summary>
             Represents a value that can be plotted on any axis of any chart type.
-            Holds either a numeric value (e.g. a Unix timestamp in milliseconds or an
-            arbitrary scalar) or a <see cref="T:System.DateTimeOffset"/> that is serialized as an
-            ISO 8601 string so chart web components can consume it directly.
+            Holds either a numeric value, a <see cref="T:System.DateTimeOffset"/>, or a string label,
+            matching the value shapes accepted by the chart web components. Non-finite numeric
+            values such as <see cref="F:System.Double.NaN"/> and infinities are serialized as JSON
+            <see langword="null"/> so chart renderers can represent them as gaps.
             </summary>
             <remarks>
             Use the implicit conversions from <see cref="T:System.Double"/>, <see cref="T:System.DateTime"/>,
-            or <see cref="T:System.DateTimeOffset"/> to create an instance:
+            <see cref="T:System.DateTimeOffset"/>, or <see cref="T:System.String"/> to create an instance:
             <code>
             ChartAxisValue numeric = 42.0;
             ChartAxisValue date    = new DateTime(2024, 1, 1);
             ChartAxisValue offset  = DateTimeOffset.UtcNow;
+            ChartAxisValue label   = "Monday";
             </code>
             </remarks>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue.op_Implicit(System.Double)~Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue">
-            <summary>Creates a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue"/> from a numeric value.</summary>
+            <summary>
+            Creates a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue"/> from a numeric value.
+            Non-finite values are serialized as JSON <see langword="null"/> chart gaps.
+            </summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue.op_Implicit(System.DateTime)~Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue">
             <summary>
@@ -1221,6 +2234,24 @@
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue.op_Implicit(System.DateTimeOffset)~Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue">
             <summary>Creates a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue"/> from a <see cref="T:System.DateTimeOffset"/>.</summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue.ToUtcDateTimeOffset(System.DateTime)">
+            <summary>
+            Normalizes a <see cref="T:System.DateTime"/> to a <see cref="T:System.DateTimeOffset"/> using the library-wide
+            date policy: a <see cref="F:System.DateTimeKind.Unspecified"/> value is treated as UTC rather than the
+            server's local time zone, so a value serialized this way always represents the same instant the
+            caller intended, no matter which machine or time zone renders the chart. <see cref="F:System.DateTimeKind.Utc"/>
+            and <see cref="F:System.DateTimeKind.Local"/> values keep their own, already-explicit offset.
+            </summary>
+            <remarks>
+            Use this helper anywhere a <see cref="T:System.DateTime"/> needs to be converted to an instant outside of the
+            implicit <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue"/> conversion (for example, tick values expressed as
+            <see cref="T:System.DateTime"/>) so that data points and tick values normalize identically and never drift
+            apart because one path defaulted to the local time zone.
+            </remarks>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue.op_Implicit(System.String)~Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue">
+            <summary>Creates a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue"/> from a string label.</summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue.Equals(Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue)">
             <summary>Determines whether this instance equals another <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue"/>.</summary>
@@ -1239,8 +2270,10 @@
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValueJsonConverter">
             <summary>
-            Serializes and deserializes a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue"/> as either a JSON
-            number or an ISO 8601 string, matching the format expected by the chart web components.
+            Serializes and deserializes a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValue"/> as either a JSON number
+            or string, matching the format expected by the chart web components. Non-finite
+            numeric values are serialized as JSON <see langword="null"/> so chart renderers
+            can treat them as gaps instead of receiving invalid numeric tokens.
             </summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ChartAxisValueJsonConverter.Read(System.Text.Json.Utf8JsonReader@,System.Type,System.Text.Json.JsonSerializerOptions)">
@@ -1463,69 +2496,236 @@
             Assign a <see cref="T:System.Double"/>, <see cref="T:System.DateTime"/>, or <see cref="T:System.DateTimeOffset"/>.
             </summary>
         </member>
-        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint">
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment">
             <summary>
-            Represents a single data point in a horizontal bar chart series.
+            Represents a single segment in a gauge chart.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.X">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.Legend">
             <summary>
-            Gets the numeric value of the bar segment, which determines its length along the x-axis.
+            Gets the legend text shown for the segment.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Y">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.Size">
             <summary>
-            Gets the category or label of the bar segment, which determines its position along the y-axis.
+            Gets the size of the segment within the gauge range.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Legend">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.Color">
             <summary>
-            Gets the legend text shown for the bar segment.
+            Gets the color used to render the segment.
+            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.CustomColor"/> to supply
+            an exact hex or CSS color string. If not provided, the web component falls back to
+            its default palette.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Color">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.CustomColor">
             <summary>
-            Gets the solid color used to render the bar segment.
-            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.CustomColor"/> to supply
+            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
+            otherwise the palette token string, or <see langword="null"/> when no color is set.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.Gradient">
+            <summary>
+            Gets the optional two-stop gradient used when gradient rendering is enabled.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartSegment.AriaLabel">
+            <summary>
+            Gets the accessible label announced for the segment.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartData">
+            <summary>
+            Represents the bars rendered for a single x-axis category in a grouped vertical bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartData.XAxisPoint">
+            <summary>
+            Gets the category label rendered on the x-axis for this group.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartData.Series">
+            <summary>
+            Gets the collection of bars rendered side by side within this category.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartData.LineData">
+            <summary>
+            Gets the optional line series points rendered at this x-axis category.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint">
+            <summary>
+            Represents a single bar within a grouped vertical bar chart category.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.Key">
+            <summary>
+            Gets the unique key identifying this bar within its group, used to align colors and legends
+            across categories.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.Data">
+            <summary>
+            Gets the numeric value represented by the bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.Legend">
+            <summary>
+            Gets the optional legend text shown for the bar. Defaults to <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.Key"/> when not provided.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.YAxisCalloutData">
+            <summary>
+            Gets the optional text that overrides the numeric value displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.UseSecondaryYScale">
+            <summary>
+            Gets a value indicating whether this bar is rendered against the secondary y-axis.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.Color">
+            <summary>
+            Gets the solid color used to render the bar.
+            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.CustomColor"/> to supply
             an exact hex or CSS color string. If not provided, the component falls back to its
             default palette.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.CustomColor">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.CustomColor">
             <summary>
-            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
             Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.SerializedColor">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.SerializedColor">
             <summary>
             Gets the serialized color value sent to the web component.
-            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
+            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
             otherwise the palette token string, or <see langword="null"/> when no color is set.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Gradient">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.Gradient">
             <summary>
-            Gets the optional two-color gradient used to render the bar segment.
+            Gets the optional two-color gradient used to render the bar.
             The array should contain exactly two color values: start and end.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.CallOutAccessibilityData">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataPoint.BarLabel">
+            <summary>
+            Gets the optional text rendered as the visible bar label instead of the formatted numeric value.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartLineDataPoint">
+            <summary>
+            Represents a line series point rendered at a specific x-axis category in a grouped vertical bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartLineDataPoint.Y">
+            <summary>
+            Gets the y-axis numeric value rendered for the line point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartLineDataPoint.Legend">
+            <summary>
+            Gets the legend text shown for the line point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartLineDataPoint.Color">
+            <summary>
+            Gets the optional color used to render the line point.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartLineDataPoint.YAxisCalloutData">
+            <summary>
+            Gets the optional text that overrides the numeric value displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartLineDataPoint.UseSecondaryYScale">
+            <summary>
+            Gets a value indicating whether the line point is rendered against the secondary y-axis.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapAccessibilityData">
+            <summary>
+            Accessibility data attached to a heat map callout element.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapAccessibilityData.AriaLabel">
+            <summary>
+            Gets the accessible label announced by screen readers for the callout element.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartData">
+            <summary>
+            Represents one heat map chart series in the data payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartData.Legend">
+            <summary>
+            Gets the legend text shown for the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartData.Value">
+            <summary>
+            Gets the representative numeric value used to derive the legend color.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartData.Data">
+            <summary>
+            Gets the collection of heat map cells rendered within the series.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataPoint">
+            <summary>
+            Represents a single cell in a heat map chart series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataPoint.X">
+            <summary>
+            Gets the x-axis value rendered for this cell.
+            Accepts a numeric value, date/time value, or string category label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataPoint.Y">
+            <summary>
+            Gets the y-axis value rendered for this cell.
+            Accepts a numeric value, date/time value, or string category label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataPoint.Value">
+            <summary>
+            Gets the numeric value used to determine the cell color.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataPoint.RectText">
+            <summary>
+            Gets the optional text rendered inside the cell.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataPoint.Ratio">
+            <summary>
+            Gets the optional ratio shown in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataPoint.DescriptionMessage">
+            <summary>
+            Gets the optional descriptive message shown in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataPoint.CallOutAccessibilityData">
             <summary>
             Gets the optional accessibility data for the tooltip callout.
-            When set, <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.CalloutAccessibilityData.AriaLabel"/> is used as the accessible label
-            for the bar's callout element.
-            </summary>
-        </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.XAxisCalloutData">
-            <summary>
-            Gets optional callout data for the x-axis portion of the tooltip.
-            </summary>
-        </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.YAxisCalloutData">
-            <summary>
-            Gets optional callout data for the y-axis portion of the tooltip.
-            If not provided, the component may fall back to the numeric data value.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartDataPoint">
@@ -1600,6 +2800,703 @@
             Gets optional text displayed alongside the chart data for the series.
             </summary>
         </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint">
+            <summary>
+            Represents a single data point in a horizontal bar chart series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.X">
+            <summary>
+            Gets the numeric value of the bar segment, which determines its length along the x-axis.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Y">
+            <summary>
+            Gets the category or label of the bar segment, which determines its position along the y-axis.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Legend">
+            <summary>
+            Gets the legend text shown for the bar segment.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Color">
+            <summary>
+            Gets the solid color used to render the bar segment.
+            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.CustomColor"/> to supply
+            an exact hex or CSS color string. If not provided, the component falls back to its
+            default palette.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.CustomColor">
+            <summary>
+            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
+            otherwise the palette token string, or <see langword="null"/> when no color is set.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.Gradient">
+            <summary>
+            Gets the optional two-color gradient used to render the bar segment.
+            The array should contain exactly two color values: start and end.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.CallOutAccessibilityData">
+            <summary>
+            Gets the optional accessibility data for the tooltip callout.
+            When set, <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.CalloutAccessibilityData.AriaLabel"/> is used as the accessible label
+            for the bar's callout element.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.XAxisCalloutData">
+            <summary>
+            Gets optional callout data for the x-axis portion of the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataPoint.YAxisCalloutData">
+            <summary>
+            Gets optional callout data for the y-axis portion of the tooltip.
+            If not provided, the component may fall back to the numeric data value.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisSeries">
+            <summary>
+            Represents one horizontal bar chart series in the data payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisSeries.ChartSeriesTitle">
+            <summary>
+            Gets the optional title shown for the data series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisSeries.ChartData">
+            <summary>
+            Gets the collection of data points rendered within the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisSeries.BenchmarkData">
+            <summary>
+            Gets the optional benchmark value used to render the benchmark indicator.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisSeries.ChartDataText">
+            <summary>
+            Gets optional text displayed alongside the chart data for the series.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartColorFillBar">
+            <summary>
+            Represents a color fill bar rendered behind matching line chart ranges.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartColorFillBar.Legend">
+            <summary>
+            Gets the legend text associated with the fill bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartColorFillBar.Color">
+            <summary>
+            Gets the CSS color value used to render the fill bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartColorFillBar.Data">
+            <summary>
+            Gets the colored x-axis ranges rendered for this fill bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartColorFillBar.ApplyPattern">
+            <summary>
+            Gets whether the fill bar should use a patterned fill.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartColorFillBarData">
+            <summary>
+            Represents one colored x-axis range in a line chart fill bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartColorFillBarData.StartX">
+            <summary>
+            Gets the start x-axis value of the colored range.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartColorFillBarData.EndX">
+            <summary>
+            Gets the end x-axis value of the colored range.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataPoint">
+            <summary>
+            Represents a single data point in a line chart series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataPoint.X">
+            <summary>
+            Gets the x-axis value rendered for this point.
+            Accepts a numeric value, date/time value, or string category label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataPoint.Y">
+            <summary>
+            Gets the y-axis numeric value rendered for this point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataPoint.XAxisCalloutData">
+            <summary>
+            Gets the optional x-axis callout text displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataPoint.YAxisCalloutData">
+            <summary>
+            Gets the optional y-axis callout text displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataPoint.HideCallout">
+            <summary>
+            Gets whether the tooltip callout should be hidden for this point.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartGap">
+            <summary>
+            Represents a gap range between line chart data points.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartGap.StartIndex">
+            <summary>
+            Gets the zero-based index of the first point in the gap.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartGap.EndIndex">
+            <summary>
+            Gets the zero-based index of the last point in the gap.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartLineOptions">
+            <summary>
+            Represents per-series stroke customization for a line chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartLineOptions.StrokeWidth">
+            <summary>
+            Gets the stroke width in pixels for the line.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartLineOptions.StrokeDasharray">
+            <summary>
+            Gets the SVG dash pattern applied to the line.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartLineOptions.StrokeDashoffset">
+            <summary>
+            Gets the SVG dash offset applied to the line.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartLineOptions.SerializedStrokeLinecap">
+            <summary>
+            Gets the serialized SVG line cap style applied to the line.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartLineOptions.StrokeLinecap">
+            <summary>
+            Gets the typed SVG line cap style applied to the line.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartLineOptions.LineBorderWidth">
+            <summary>
+            Gets the border width in pixels applied around the line.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartLineOptions.LineBorderColor">
+            <summary>
+            Gets the border color applied around the line.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries">
+            <summary>
+            Represents one line chart series in the data payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.Legend">
+            <summary>
+            Gets the legend text shown for the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.Data">
+            <summary>
+            Gets the collection of data points rendered within the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.Color">
+            <summary>
+            Gets the solid color used to render the series.
+            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.CustomColor"/> to supply
+            an exact hex or CSS color string. If not provided, the component falls back to its
+            default palette.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.CustomColor">
+            <summary>
+            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
+            otherwise the palette token string, or <see langword="null"/> when no color is set.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.Gaps">
+            <summary>
+            Gets the optional explicit gap ranges rendered in the line.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.UseSecondaryYScale">
+            <summary>
+            Gets whether this series uses the secondary (right) y-axis scale.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartSeries.LineOptions">
+            <summary>
+            Gets the optional per-series line styling.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions">
+            <summary>
+            Represents axis options for a polar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.TickCount">
+            <summary>
+            Gets the number of ticks to render.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.TickValues">
+            <summary>
+            Gets the explicit tick values to render.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.TickText">
+            <summary>
+            Gets the explicit tick labels to render.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.TickFormat">
+            <summary>
+            Gets the tick format string.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.TickStep">
+            <summary>
+            Gets the tick step value. Accepts a numeric step or a month-step string such as <c>"M3"</c>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.Tick0">
+            <summary>
+            Gets the axis origin tick value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.CategoryOrder">
+            <summary>
+            Gets the categorical ordering strategy.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.SerializedCategoryOrder">
+            <summary>
+            Gets the serialized category order string sent to the web component.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.ScaleType">
+            <summary>
+            Gets the numeric scale type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.SerializedScaleType">
+            <summary>
+            Gets the serialized scale type string sent to the web component.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.RangeStart">
+            <summary>
+            Gets the minimum axis range value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.RangeEnd">
+            <summary>
+            Gets the maximum axis range value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.Unit">
+            <summary>
+            Gets the angular unit.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarAxisOptions.SerializedUnit">
+            <summary>
+            Gets the serialized angular unit string sent to the web component.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint">
+            <summary>
+            Represents a single data point in a polar chart series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.Theta">
+            <summary>
+            Gets the angular value for the point. Accepts either a numeric angle or a category label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.R">
+            <summary>
+            Gets the radial value for the point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.X">
+            <summary>
+            Gets the legacy angular category value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.Y">
+            <summary>
+            Gets the legacy radial numeric value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.RadialAxisCalloutData">
+            <summary>
+            Gets the radial-axis callout text.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.AngularAxisCalloutData">
+            <summary>
+            Gets the angular-axis callout text.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.MarkerSize">
+            <summary>
+            Gets the marker size for the point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.Color">
+            <summary>
+            Gets the palette color used to render the point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.CustomColor">
+            <summary>
+            Gets the custom CSS color used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataPoint.Text">
+            <summary>
+            Gets the optional point label text.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartMargins">
+            <summary>
+            Represents explicit margins for a polar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartMargins.Top">
+            <summary>
+            Gets the top margin in pixels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartMargins.Right">
+            <summary>
+            Gets the right margin in pixels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartMargins.Bottom">
+            <summary>
+            Gets the bottom margin in pixels.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartMargins.Left">
+            <summary>
+            Gets the left margin in pixels.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries">
+            <summary>
+            Represents one series in a polar chart payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.Legend">
+            <summary>
+            Gets the legend text shown for the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.Data">
+            <summary>
+            Gets the collection of data points rendered for the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.Color">
+            <summary>
+            Gets the palette color used to render the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.CustomColor">
+            <summary>
+            Gets the custom CSS color used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.Type">
+            <summary>
+            Gets the polar series rendering type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.SerializedType">
+            <summary>
+            Gets the serialized polar series type string sent to the web component.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartSeries.LineOptions">
+            <summary>
+            Gets the optional line rendering options.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineOptions">
+            <summary>
+            Represents line rendering options for a polar chart series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineOptions.StrokeWidth">
+            <summary>
+            Gets the line stroke width.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineOptions.StrokeDasharray">
+            <summary>
+            Gets the dash pattern applied to the line stroke.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineOptions.StrokeDashoffset">
+            <summary>
+            Gets the dash offset applied to the line stroke.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineOptions.StrokeLinecap">
+            <summary>
+            Gets the SVG stroke line cap style.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineOptions.SerializedStrokeLinecap">
+            <summary>
+            Gets the serialized stroke line cap string sent to the web component.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineOptions.Curve">
+            <summary>
+            Gets the curve interpolation mode.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarLineOptions.SerializedCurve">
+            <summary>
+            Gets the serialized curve string sent to the web component.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartData">
+            <summary>
+            Represents the top-level sankey chart payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartData.Nodes">
+            <summary>
+            Gets the chart nodes.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartData.Links">
+            <summary>
+            Gets the chart links.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartLink">
+            <summary>
+            Represents a link between two nodes in a sankey chart payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartLink.Source">
+            <summary>
+            Gets the source node index.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartLink.Target">
+            <summary>
+            Gets the target node index.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartLink.Value">
+            <summary>
+            Gets the link value.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartNode">
+            <summary>
+            Represents a node in a sankey chart payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartNode.Name">
+            <summary>
+            Gets the node label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartNode.Color">
+            <summary>
+            Gets the palette color used to render the node.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartNode.CustomColor">
+            <summary>
+            Gets the custom CSS color used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartNode.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartNode.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataPoint">
+            <summary>
+            Represents a single data point in a scatter chart series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataPoint.X">
+            <summary>
+            Gets the x-axis value rendered for this point.
+            Accepts a numeric value, date/time value, or string category label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataPoint.Y">
+            <summary>
+            Gets the y-axis value rendered for this point.
+            Accepts a numeric value, date/time value, or string category label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataPoint.MarkerSize">
+            <summary>
+            Gets the optional marker size in pixels.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries">
+            <summary>
+            Represents one scatter chart series in the data payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.Legend">
+            <summary>
+            Gets the legend text shown for the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.Data">
+            <summary>
+            Gets the collection of data points rendered within the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.Color">
+            <summary>
+            Gets the solid color used to render the series.
+            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.CustomColor"/> to supply
+            an exact hex or CSS color string. If not provided, the component falls back to its
+            default palette.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.CustomColor">
+            <summary>
+            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartSeries.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
+            otherwise the palette token string, or <see langword="null"/> when no color is set.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartData">
+            <summary>
+            Represents the data payload for a sparkline chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartData.ChartTitle">
+            <summary>
+            Gets the optional title included in the chart data payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartData.LineChartData">
+            <summary>
+            Gets the sparkline series rendered by the chart.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries">
+            <summary>
+            Represents one sparkline chart series in the data payload.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.Legend">
+            <summary>
+            Gets the legend text shown for the series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.Color">
+            <summary>
+            Gets the solid color used to render the series.
+            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.CustomColor"/> to supply
+            an exact hex or CSS color string. If not provided, the component falls back to its
+            default palette.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.CustomColor">
+            <summary>
+            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
+            otherwise the palette token string, or <see langword="null"/> when no color is set.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartSeries.Data">
+            <summary>
+            Gets the collection of data points rendered within the series.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineDataPoint">
+            <summary>
+            Represents a single point in a sparkline series.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineDataPoint.X">
+            <summary>
+            Gets the x-axis value rendered for this point.
+            Accepts either a numeric value or a date/time value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineDataPoint.Y">
+            <summary>
+            Gets the y-axis numeric value rendered for this point.
+            </summary>
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.TooltipContext">
             <summary>
             Represents the data available to a custom tooltip template.
@@ -1643,6 +3540,218 @@
             Gets the raw JSON object serialized from the JavaScript data point.
             Use this when you need to access chart-specific properties not covered
             by the typed members above.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint">
+            <summary>
+            Represents a single bar in a vertical bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.X">
+            <summary>
+            Gets the x-axis value rendered for this bar.
+            Accepts a numeric value, a date/time value, or a category label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.Y">
+            <summary>
+            Gets the y-axis numeric value rendered for this bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.Legend">
+            <summary>
+            Gets the optional legend text shown for the bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.XAxisCalloutData">
+            <summary>
+            Gets the optional text or date that overrides the x-axis value displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.YAxisCalloutData">
+            <summary>
+            Gets the optional text that overrides the numeric value displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.Color">
+            <summary>
+            Gets the solid color used to render the bar.
+            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.CustomColor"/> to supply
+            an exact hex or CSS color string. If not provided, the component falls back to its
+            default palette.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.CustomColor">
+            <summary>
+            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
+            otherwise the palette token string, or <see langword="null"/> when no color is set.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.Gradient">
+            <summary>
+            Gets the optional two-color gradient used to render the bar.
+            The array should contain exactly two color values: start and end.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.BarLabel">
+            <summary>
+            Gets the optional text rendered as the visible bar label instead of the formatted numeric value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.CallOutAccessibilityData">
+            <summary>
+            Gets the optional accessible label announced for this bar's callout.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint.LineData">
+            <summary>
+            Gets the optional line series point overlaid on this bar's x-axis category.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartLineDataPoint">
+            <summary>
+            Represents the overlaid line series point rendered on top of a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataPoint"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartLineDataPoint.Y">
+            <summary>
+            Gets the y-axis numeric value rendered for the line point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartLineDataPoint.YAxisCalloutData">
+            <summary>
+            Gets the optional text that overrides the numeric value displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartLineDataPoint.UseSecondaryYScale">
+            <summary>
+            Gets a value indicating whether the line point is rendered against the secondary y-axis.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartData">
+            <summary>
+            Represents the stacked bar rendered for a single x-axis category in a vertical stacked bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartData.XAxisPoint">
+            <summary>
+            Gets the x-axis value rendered for this stacked bar.
+            Accepts a numeric value, a date/time value, or a category label.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartData.ChartData">
+            <summary>
+            Gets the collection of segments stacked within this bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartData.LineData">
+            <summary>
+            Gets the optional line series points rendered at this x-axis category.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartData.StackCallOutAccessibilityData">
+            <summary>
+            Gets the optional accessible label announced when the stack-level callout is shown.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint">
+            <summary>
+            Represents a single segment in a vertical stacked bar chart bar.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.Legend">
+            <summary>
+            Gets the legend text shown for the bar segment.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.Data">
+            <summary>
+            Gets the numeric value represented by the bar segment.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.XAxisCalloutData">
+            <summary>
+            Gets the optional text or date that overrides the x-axis value displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.YAxisCalloutData">
+            <summary>
+            Gets the optional text that overrides the numeric value displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.Color">
+            <summary>
+            Gets the solid color used to render the bar segment.
+            Use <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/> and set <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.CustomColor"/> to supply
+            an exact hex or CSS color string. If not provided, the component falls back to its
+            default palette.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.CustomColor">
+            <summary>
+            Custom color value used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.SerializedColor">
+            <summary>
+            Gets the serialized color value sent to the web component.
+            Returns <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.CustomColor"/> when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.Color"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.Charts.DataVizPalette.Custom"/>,
+            otherwise the palette token string, or <see langword="null"/> when no color is set.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.Gradient">
+            <summary>
+            Gets the optional two-color gradient used to render the bar segment.
+            The array should contain exactly two color values: start and end.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.BarLabel">
+            <summary>
+            Gets the optional text rendered as the visible bar label instead of the formatted numeric value.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataPoint.CallOutAccessibilityData">
+            <summary>
+            Gets the optional accessible label announced for this stack segment's callout.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartLineDataPoint">
+            <summary>
+            Represents a line series point rendered at a specific x-axis category in a vertical stacked bar chart.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartLineDataPoint.Y">
+            <summary>
+            Gets the y-axis numeric value rendered for the line point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartLineDataPoint.YAxisCalloutData">
+            <summary>
+            Gets the optional text that overrides the numeric value displayed in the tooltip.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartLineDataPoint.Legend">
+            <summary>
+            Gets the legend text shown for the line point.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartLineDataPoint.Color">
+            <summary>
+            Gets the optional color used to render the line point.
+            Accepts an HTML hex color string (e.g. <c>#0099BC</c>) or a CSS variable.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartLineDataPoint.UseSecondaryYScale">
+            <summary>
+            Gets a value indicating whether the line point is rendered against the secondary y-axis.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.AreaChartDataJsonSerializerContext">
@@ -1889,6 +3998,203 @@
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.GanttChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
             <inheritdoc/>
         </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for gauge chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.GaugeChartSegment">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.IReadOnlyListGaugeChartSegment">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.StringArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.GaugeChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for grouped vertical bar chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.Boolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.NullableBoolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.GroupedVerticalBarChartData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.GroupedVerticalBarChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.GroupedVerticalBarChartLineDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.IReadOnlyListGroupedVerticalBarChartData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.IReadOnlyListGroupedVerticalBarChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.IReadOnlyListGroupedVerticalBarChartLineDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.StringArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.GroupedVerticalBarChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for heat map chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.DoubleArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.ChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.HeatMapAccessibilityData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.HeatMapChartData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.HeatMapChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.IReadOnlyListHeatMapChartData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.IReadOnlyListHeatMapChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.HeatMapChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartDataJsonSerializerContext">
             <summary>
             Provides source-generated JSON serialization metadata for horizontal bar chart payloads.
@@ -2005,6 +4311,589 @@
             <inheritdoc/>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.HorizontalBarChartWithAxisDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for line chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.Boolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.NullableBoolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.NullableDouble">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.ChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.LineChartColorFillBar">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.LineChartColorFillBarData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.LineChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.LineChartGap">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.LineChartLineOptions">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.LineChartSeries">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.IReadOnlyListLineChartColorFillBar">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.IReadOnlyListLineChartColorFillBarData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.IReadOnlyListLineChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.IReadOnlyListLineChartGap">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.IReadOnlyListLineChartSeries">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.Int32">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.LineChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for polar chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.NullableDouble">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.ChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.NullableChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.PolarAxisOptions">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.PolarChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.PolarChartMargins">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.PolarChartSeries">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.PolarLineOptions">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.DictionaryStringString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.IDictionaryStringString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.IReadOnlyListChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.IReadOnlyListPolarChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.IReadOnlyListPolarChartSeries">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.IReadOnlyListString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.Int32">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.NullableInt32">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.PolarChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for sankey chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.SankeyChartData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.SankeyChartLink">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.SankeyChartNode">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.IReadOnlyListSankeyChartLink">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.IReadOnlyListSankeyChartNode">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.Int32">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.SankeyChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for scatter chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.NullableDouble">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.ChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.ScatterChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.ScatterChartSeries">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.IReadOnlyListScatterChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.IReadOnlyListScatterChartSeries">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.ScatterChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for sparkline chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.ChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.SparklineChartData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.SparklineChartSeries">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.SparklineDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.IReadOnlyListSparklineChartSeries">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.IReadOnlyListSparklineDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.SparklineChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for vertical bar chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.Boolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.NullableBoolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.CalloutAccessibilityData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.ChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.VerticalBarChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.VerticalBarChartLineDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.IReadOnlyListVerticalBarChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.StringArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalBarChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext">
+            <summary>
+            Provides source-generated JSON serialization metadata for vertical stacked bar chart payloads.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.Boolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.NullableBoolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.CalloutAccessibilityData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.ChartAxisValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.VerticalStackedBarChartData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.VerticalStackedBarChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.VerticalStackedBarChartLineDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.IReadOnlyListVerticalStackedBarChartData">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.IReadOnlyListVerticalStackedBarChartDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.IReadOnlyListVerticalStackedBarChartLineDataPoint">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.StringArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.VerticalStackedBarChartDataJsonSerializerContext.GetTypeInfo(System.Type)">
             <inheritdoc/>
         </member>
     </members>

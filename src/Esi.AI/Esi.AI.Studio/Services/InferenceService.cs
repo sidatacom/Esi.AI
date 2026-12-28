@@ -240,8 +240,18 @@ public sealed class InferenceService(
         CancellationToken cancellationToken)
     {
         var content = request.Content.Trim();
-        var messages = chat.Messages.Select(message => new ChatMessage(message.Role, message.Content))
-            .Append(new ChatMessage("user", content, request.Images, request.ContentParts)).ToArray();
+        var historyMessages = chat.Messages.Select(message => new ChatMessage(message.Role, message.Content));
+        if (!string.IsNullOrWhiteSpace(request.ResponseLocale))
+        {
+            historyMessages = historyMessages.Prepend(
+                new ChatMessage(
+                    "system",
+                    $"Reply only in BCP 47 locale '{request.ResponseLocale}'. Do not translate names or identifiers unnecessarily."));
+        }
+
+        var messages = historyMessages
+            .Append(new ChatMessage("user", content, request.Images, request.ContentParts))
+            .ToArray();
         var loadedBackendVariantId = modelRuntime.GetLoadedBackendVariantId(request.ModelPath, request.BackendVariantId);
         if (!string.IsNullOrWhiteSpace(request.BackendVariantId) &&
             modelRuntime.HasBackendRuntime(request.BackendVariantId) &&

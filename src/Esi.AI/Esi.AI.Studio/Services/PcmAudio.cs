@@ -142,7 +142,8 @@ public sealed class AudioVoiceActivityDetector : IDisposable
         return result;
     }
 
-    private static double CalculateRms(ReadOnlySpan<byte> pcm16Mono)
+    /// <summary>Calculates the RMS level of little-endian PCM16 mono audio.</summary>
+    internal static double CalculateRms(ReadOnlySpan<byte> pcm16Mono)
     {
         double sumSquares = 0;
         var sampleCount = pcm16Mono.Length / sizeof(short);

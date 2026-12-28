@@ -13,7 +13,7 @@
 <main class="benchmark-page">
     <header class="benchmark-header">
         <div>
-            <p class="benchmark-eyebrow">QWEN3.8 / STREAMING PERFORMANCE</p>
+            <p class="benchmark-eyebrow">DOCKER BACKENDS / STREAMING PERFORMANCE</p>
             <h1>Benchmark</h1>
             <p class="benchmark-lede">Vergleiche geladene Modellprofile mit derselben Streaming-Anfrage. Jeder gestartete Lauf speichert Messwerte und einen Profil- sowie Request-Snapshot. Läufe werden nacheinander ausgeführt; es wird kein Profil automatisch geladen.</p>
         </div>
@@ -106,11 +106,17 @@
                 </article>
 
                 <article class="benchmark-long-mode">
-                    <div class="benchmark-mode-heading"><span class="mode-mark mode-mark-long">128</span><div><h3>128k-Kontextprobe</h3><p>Ein einzelner Lauf mit dem festen 128k-V2-Template.</p></div></div>
-                    <div class="benchmark-profile-card"><div><span>Fixes Template</span><strong>127850 Wiederholungen · 128k-V2</strong></div></div>
-                    <button class="benchmark-secondary" type="button" @onclick="RunLongBenchmarkAsync" disabled="@(!CanStartLongBenchmark)">
-                        @(isRunning && activeRunKind == "long" ? "128k-Lauf läuft ..." : "128k-Probe starten")
-                    </button>
+                    <div class="benchmark-mode-heading"><span class="mode-mark mode-mark-long">CTX</span><div><h3>Referenz-Kontextproben</h3><p>Vier feste Vergleichstemplates: 32k, 64k, 128k und 256k.</p></div></div>
+                    <div class="benchmark-profile-card">
+                        <div><span>Templates</span><strong>32k · 64k · 128k · 256k</strong></div>
+                        <div><span>Ausgabe</span><strong>128 Tokens pro Lauf</strong></div>
+                    </div>
+                    <div class="benchmark-input-grid">
+                        <button class="benchmark-secondary" type="button" @onclick="Run32KTemplateAsync" disabled="@(!CanStartContextTemplate)">32k starten</button>
+                        <button class="benchmark-secondary" type="button" @onclick="Run64KTemplateAsync" disabled="@(!CanStartContextTemplate)">64k starten</button>
+                        <button class="benchmark-secondary" type="button" @onclick="Run128KTemplateAsync" disabled="@(!CanStartContextTemplate)">128k starten</button>
+                        <button class="benchmark-secondary" type="button" @onclick="Run256KTemplateAsync" disabled="@(!CanStartContextTemplate)">256k starten</button>
+                    </div>
                 </article>
             </div>
 
@@ -176,6 +182,41 @@
             {
                 <p class="benchmark-warning" role="status">Mindestens ein Lauf hat das Ausgabelimit nicht erreicht oder passt nicht in das verlangte 128k/131072-Token-Budget. Für einen fairen Vergleich dieselbe 128k-V2-Probe für alle Profile erneut ausführen.</p>
             }
+        }
+    </section>
+
+    <section class="benchmark-panel benchmark-results" aria-labelledby="matrix-heading">
+        <div class="benchmark-section-heading">
+            <span>04</span>
+            <div><p>DOCKER MATRIX</p><h2 id="matrix-heading">Aktuelle Backend-Performance</h2></div>
+        </div>
+        @if (DockerMatrixRows.Count == 0)
+        {
+            <div class="benchmark-empty">Noch kein abgeschlossener Docker-Benchmarklauf vorhanden.</div>
+        }
+        else
+        {
+            <div class="benchmark-table-wrap">
+                <table class="benchmark-table">
+                    <thead>
+                        <tr><th>Profil</th><th>Backend</th><th>Modell</th><th>Kontext</th><th>Samples</th><th>Client decode</th><th>Server rate</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in DockerMatrixRows)
+                        {
+                            <tr @key="@row.BackendVariantId">
+                                <td>@row.ProfileName</td>
+                                <td>@row.BackendVariantId</td>
+                                <td><code title="@row.ModelPath">@row.ModelPath</code></td>
+                                <td>@row.ContextLength</td>
+                                <td>@row.SampleCount</td>
+                                <td>@FormatRate(row.DecodeTokensPerSecond)</td>
+                                <td>@FormatRate(row.ServerTokensPerSecond)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         }
     </section>
 

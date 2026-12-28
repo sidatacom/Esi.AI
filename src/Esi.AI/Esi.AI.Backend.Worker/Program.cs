@@ -1,8 +1,6 @@
 using System.Text.Json;
 using Esi.AI.Backend;
 using Esi.AI.Backend.Abstractions;
-using Esi.AI.Backend.Vllm.Cuda12;
-using Esi.AI.Backend.Vllm.Xpu;
 using Esi.AI.Core.ModelLoading;
 using Esi.AI.Models;
 
@@ -113,7 +111,7 @@ internal static class Program
                 .ToArray());
         }
 
-        if (variantId is "vllm.cuda12" or "llama.cuda12")
+        if (variantId == "llama.cuda12")
         {
             return new BackendWorkerResponse(true, Devices: (await NvidiaDeviceDiscovery.DiscoverAsync(timeout).ConfigureAwait(false))
                 .Select(device => new BackendAcceleratorDevice(
@@ -141,21 +139,7 @@ internal static class Program
 
         if (variantId == "strata.intel")
         {
-            var nvidiaDevices = await NvidiaDeviceDiscovery.DiscoverAsync(timeout).ConfigureAwait(false);
-            var devices = nvidiaDevices
-                .Select(device => new BackendAcceleratorDevice(
-                    device.DeviceId,
-                    device.DeviceCaption ?? device.DeviceId,
-                    device.Vendor ?? string.Empty,
-                    device.Driver ?? string.Empty))
-                .Concat(MapVllmXpuDevices(DiagnoseOpenVino().Devices))
-                .ToArray();
-            return new BackendWorkerResponse(true, Devices: devices);
-        }
-
-        if (variantId == "vllm.xpu")
-        {
-            return new BackendWorkerResponse(true, Devices: MapVllmXpuDevices(DiagnoseOpenVino().Devices));
+            return new BackendWorkerResponse(true, Devices: MapIntelGpuDevices(DiagnoseOpenVino().Devices, "xpu"));
         }
 
         throw new ArgumentException($"No device discovery is registered for backend variant '{variantId}'.", nameof(request));
@@ -184,10 +168,6 @@ internal static class Program
         }).ToArray(),
         Error = result.Error
     };
-
-    internal static IReadOnlyList<BackendAcceleratorDevice> MapVllmXpuDevices(
-        IReadOnlyList<OpenVinoDeviceStatus> devices) =>
-        MapIntelGpuDevices(devices, "xpu");
 
     internal static IReadOnlyList<BackendAcceleratorDevice> MapLlamaSyclDevices(
         IReadOnlyList<OpenVinoDeviceStatus> devices) =>

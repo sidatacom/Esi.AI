@@ -15,10 +15,16 @@ public enum BackendTab
     OpenVino,
     /// <summary>vLLM CUDA 12 backend.</summary>
     VllmCuda12,
-    /// <summary>vLLM Intel XPU backend.</summary>
+    /// <summary>Retained enum compatibility value; Intel vLLM XPU is not registered.</summary>
     VllmXpu,
     /// <summary>Strata GPU backend.</summary>
-    StrataIntel
+    StrataIntel,
+    /// <summary>Strata NVIDIA/CUDA backend.</summary>
+    StrataNvidia,
+    /// <summary>Intel Arc Inference Server backend.</summary>
+    Iais,
+    /// <summary>B-Line SYCL/XMX backend.</summary>
+    Bline
 }
 
 /// <summary>Single root state for the backends page.</summary>
@@ -28,6 +34,9 @@ public sealed class BackendPageState
     public BackendPageState()
     {
         Parameters[BackendTab.StrataIntel] = new StrataParameterCollection();
+        Parameters[BackendTab.StrataNvidia] = new StrataParameterCollection();
+        Parameters[BackendTab.Iais] = new BackendParameterCollection();
+        Parameters[BackendTab.Bline] = new BackendParameterCollection();
         Python = new PythonState(GetParameters<StrataParameterCollection>(BackendTab.StrataIntel));
     }
 
@@ -45,8 +54,10 @@ public sealed class BackendPageState
             (ConfigurationBackend.Llama, "vulkan" or "llama.vulkan") => BackendTab.LlamaVulkan,
             (ConfigurationBackend.OpenVino, "openvino") => BackendTab.OpenVino,
             (ConfigurationBackend.Vllm, "vllm.cuda12") => BackendTab.VllmCuda12,
-            (ConfigurationBackend.Vllm, "vllm.xpu") => BackendTab.VllmXpu,
             (ConfigurationBackend.Strata, "strata.intel") => BackendTab.StrataIntel,
+            (ConfigurationBackend.Strata, "strata.nvidia") => BackendTab.StrataNvidia,
+            (ConfigurationBackend.Iais, "iais") => BackendTab.Iais,
+            (ConfigurationBackend.Bline, "bline") => BackendTab.Bline,
             _ => throw new ArgumentException(
                 $"Backend variant '{backendVariantId}' is not supported for '{backend}'.", nameof(backendVariantId))
         };

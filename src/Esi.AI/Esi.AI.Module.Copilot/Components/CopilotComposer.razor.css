@@ -57,7 +57,8 @@
 .copilot-send-button,
 .copilot-agent-mode,
 .copilot-model-picker,
-.copilot-effort-picker {
+.copilot-effort-picker,
+.copilot-source-picker {
     min-height: 1.9rem;
     border: 1px solid transparent;
     border-radius: .35rem;
@@ -80,7 +81,8 @@
 
 .copilot-agent-mode,
 .copilot-model-picker,
-.copilot-effort-picker {
+.copilot-effort-picker,
+.copilot-source-picker {
     max-width: 10rem;
     border-color: #555967;
     background: #25262d;
@@ -88,6 +90,12 @@
 
 .copilot-model-picker {
     max-width: 11rem;
+}
+
+.copilot-source-picker {
+    max-width: 8rem;
+    border-color: #555967;
+    background: #25262d;
 }
 
 .copilot-effort-picker {

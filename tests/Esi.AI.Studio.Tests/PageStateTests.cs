@@ -10,23 +10,23 @@ namespace Esi.AI.Studio.Tests;
 public sealed class PageStateTests
 {
     [TestMethod]
-    public void Qwen38BenchmarkRunner_LongContextUsesFixedTemplateAndMinimumPrompt()
+    public void DockerBenchmarkRunner_LongContextUsesFixedTemplateAndMinimumPrompt()
     {
-        var settings = Qwen38BenchmarkRunner.CreateSettings(
+        var settings = DockerBenchmarkRunner.CreateSettings(
             "long",
-            Qwen38BenchmarkRunner.LongContextRepeatCount,
+            DockerBenchmarkRunner.LongContextRepeatCount,
             0,
             1);
-        var prompt = Qwen38BenchmarkRunner.CreatePrompt(
-            Qwen38BenchmarkRunner.LongContextRepeatCount,
-            "QWEN38-BENCH-V1-01");
+        var prompt = DockerBenchmarkRunner.CreatePrompt(
+            DockerBenchmarkRunner.LongContextRepeatCount,
+            "DOCKER-BENCH-V1-01");
 
-        Assert.AreEqual("ESI-QWEN38-AGENT-BENCH-128K-V2", settings.PromptVersion);
-        Assert.AreEqual(Qwen38BenchmarkRunner.LongContextRepeatCount, settings.RepeatCount);
+        Assert.AreEqual("ESI-Docker-Backend-Bench-128K-V1", settings.PromptVersion);
+        Assert.AreEqual(DockerBenchmarkRunner.LongContextRepeatCount, settings.RepeatCount);
         Assert.IsTrue(prompt.Contains("Repository context padding", StringComparison.Ordinal));
-        Assert.IsFalse(Qwen38BenchmarkRunner.FitsContextLimit("long", 127999, 128));
-        Assert.IsFalse(Qwen38BenchmarkRunner.FitsContextLimit("long", 131000, 128));
-        Assert.IsTrue(Qwen38BenchmarkRunner.FitsContextLimit("long", 128000, 128));
+        Assert.IsFalse(DockerBenchmarkRunner.FitsContextLimit("long", 127999, 128));
+        Assert.IsFalse(DockerBenchmarkRunner.FitsContextLimit("256k", 262017, 128));
+        Assert.IsTrue(DockerBenchmarkRunner.FitsContextLimit("256k", 262016, 128));
     }
 
     [TestMethod]

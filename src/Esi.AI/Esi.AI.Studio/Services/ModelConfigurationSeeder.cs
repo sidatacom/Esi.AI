@@ -40,6 +40,34 @@ public sealed class ModelConfigurationSeeder(
             .Where(item => canonicalIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, cancellationToken);
 
+        var allConfigurations = await db.ModelConfigurations.AsNoTracking().ToArrayAsync(cancellationToken);
+        var legacyVllmConfigurations = allConfigurations
+            .Where(item => item.Backend == ConfigurationBackend.Vllm ||
+                           (!string.IsNullOrWhiteSpace(item.BackendVariantId) &&
+                            item.BackendVariantId.StartsWith("vllm.", StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        if (legacyVllmConfigurations.Length > 0)
+        {
+            var legacyIds = legacyVllmConfigurations.Select(item => item.Id).ToArray();
+            await db.ModelConfigurations
+                .Where(item => legacyIds.Contains(item.Id))
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+
+        var allSettings = await db.ModelSettings.AsNoTracking().ToArrayAsync(cancellationToken);
+        var legacyVllmSettings = allSettings
+            .Where(item => item.Backend == ConfigurationBackend.Vllm ||
+                           (!string.IsNullOrWhiteSpace(item.BackendVariantId) &&
+                            item.BackendVariantId.StartsWith("vllm.", StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        if (legacyVllmSettings.Length > 0)
+        {
+            var legacyIds = legacyVllmSettings.Select(item => item.Id).ToArray();
+            await db.ModelSettings
+                .Where(item => legacyIds.Contains(item.Id))
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+
         var legacyStrataSettings = await db.ModelSettings
             .Where(item => item.BackendVariantId == "strata.intel")
             .ToListAsync(cancellationToken);
@@ -109,12 +137,19 @@ public sealed class ModelConfigurationSeeder(
         var referenceOpenVino = Path.Combine(modelRoot, "reference", "openvino");
         var referenceVllm = Path.Combine(modelRoot, "reference", "vllm");
         var benchmarkQwen4Gguf = ResolveCompleteQwen4Gguf(modelRoot);
-        var benchmarkOpenVino = Path.Combine(
-            modelRoot,
-            "benchmark",
-            "Qwen4-35B-A3B-int4-ov");
         var benchmarkVllm = Path.Combine(modelRoot, "benchmark", "Qwen4-35B-A3B-int4-AutoRound");
-        var benchmarkXeServe = Path.Combine(modelRoot, "native", "Qwen4-35B-A3B-XeBit4.9");
+        var benchmarkIais = Path.Combine(
+            modelRoot,
+            "urakozz",
+            "Qwen4-35B-A3B-W4A16-g64-AutoRound-GPTQ");
+        var benchmarkBline = Path.Combine(
+            modelRoot,
+            "nxtlvltech",
+            "Muse-Glimmer-1.5-30B-B-Line-W4-g32");
+        var benchmarkBlineDflash = Path.Combine(
+            modelRoot,
+            "nxtlvltech",
+            "Muse-Glimmer-1.5-30B-B-Line-DBlaze-P7");
         var referenceStrata = Path.Combine(
             modelRoot,
             "Qwen4-35B-A3B-abliterated-Strata",
@@ -129,7 +164,14 @@ public sealed class ModelConfigurationSeeder(
             "SC117-Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF",
             "IQ3_XXS",
             "strata-data");
-        var xpuSettings = new VllmXpuRuntimeSettings();
+        var benchmarkStrataCompact = Path.Combine(
+            modelRoot,
+            "Qwen4-35B-A3B-abliterated-Strata",
+            "Qwen4-35B-A3B-Compact-abliterated.strata");
+        var benchmarkStrataUltra = Path.Combine(
+            modelRoot,
+            "strata-engine",
+            "Qwen4-35B-A3B-Ultra.strata");
 
         var llamaReference = new LoadModelRequest(
             referenceLlama,
@@ -156,7 +198,7 @@ public sealed class ModelConfigurationSeeder(
         var llamaBenchmarkVulkan = llamaReference with
         {
             ModelPath = benchmarkQwen4Gguf,
-            ContextSize = 32768,
+            ContextSize = 131072,
             VulkanDeviceWeights = new Dictionary<string, float>
             {
                 ["Vulkan1"] = 1f
@@ -173,7 +215,7 @@ public sealed class ModelConfigurationSeeder(
         var llamaBenchmarkCuda = llamaBenchmarkVulkan with
         {
             Backend = "CUDA",
-            GpuLayerCount = 20,
+            GpuLayerCount = 0,
             VulkanDeviceWeights = new Dictionary<string, float>(),
             Devices = ["CUDA0"]
         };
@@ -200,85 +242,37 @@ public sealed class ModelConfigurationSeeder(
             {
                 ["GPU"] = new(true, 1f)
             });
-        var openVinoBenchmark = openVinoReference with
-        {
-            ModelPath = benchmarkOpenVino,
-            Temperature = 0f,
-            TopP = 1f,
-            DoSample = false,
-            TopK = 1,
-            RepetitionPenalty = 1f
-        };
-        var vllmReferenceXpu = new VllmLoadRequest(
+        var vllmReferenceCuda = new VllmLoadRequest(
             referenceVllm,
             ConfigurationBackend.Vllm,
             GpuMemoryUtilization: 90,
-            MaxModelLength: 32768,
+            MaxModelLength: 8192,
             TensorParallelSize: 1,
             TrustRemoteCode: true,
-            EnforceEager: false,
-            Device: "xpu:0",
-            Devices: ["xpu:0"],
+            EnforceEager: true,
+            Device: "cuda:0",
+            Devices: ["cuda:0"],
             DType: "float16",
             KvCacheDType: "fp8",
-            EnableXpuGraph: true,
             MaxNumSeqs: 1,
             MaxNumBatchedTokens: 8192,
-            ToolCallParser: "hermes",
-            XpuRuntimeSettings: xpuSettings);
-        var vllmReferenceCuda = vllmReferenceXpu with
-        {
-            Device = "cuda:0",
-            Devices = ["cuda:0"],
-            EnforceEager = true,
-            MaxModelLength = 8192,
-            MaxNumBatchedTokens = 8192,
-            XpuRuntimeSettings = null
-        };
-        var vllmBenchmarkXpu = vllmReferenceXpu with
-        {
-            ModelPath = benchmarkVllm,
-            GpuMemoryUtilization = 88,
-            MaxModelLength = 32768,
-            EnforceEager = false,
-            Quantization = "",
-            SpeculativeConfigJson = "",
-            EnablePrefixCaching = true,
-            EnableXpuGraph = true,
-            EnableBf16MtpDraft = false,
-            SafetensorsLoadStrategy = "lazy",
-            LanguageModelOnly = true,
-            EnableChunkedPrefill = true,
-            CompilationConfigJson = "{\"cudagraph_mode\":\"NONE\"}"
-        };
-        var vllmBenchmarkCuda = vllmBenchmarkXpu with
-        {
-            Device = "cuda:0",
-            Devices = ["cuda:0"],
-            EnforceEager = true,
-            SpeculativeConfigJson = "",
-            EnableXpuGraph = false,
-            EnableBf16MtpDraft = false,
-            XpuRuntimeSettings = null,
-            SafetensorsLoadStrategy = "",
-            LanguageModelOnly = false,
-            EnableChunkedPrefill = true,
-            CompilationConfigJson = ""
-        };
-        var xeServeBenchmarkXpu = vllmBenchmarkXpu with
-        {
-            ModelPath = benchmarkXeServe,
-            Device = "xpu:0",
-            Devices = ["xpu:0"],
-            GpuMemoryUtilization = 90,
-            MaxModelLength = 32768,
-            EnforceEager = true,
-            SafetensorsLoadStrategy = "",
-            LanguageModelOnly = false,
-            EnableChunkedPrefill = true,
-            SupportsImageInput = false,
-            CompilationConfigJson = ""
-        };
+            ToolCallParser: "hermes");
+        var vllmBenchmarkCuda = new VllmLoadRequest(
+            benchmarkVllm,
+            ConfigurationBackend.Vllm,
+            GpuMemoryUtilization: 88,
+            MaxModelLength: 131072,
+            TensorParallelSize: 1,
+            TrustRemoteCode: true,
+            EnforceEager: true,
+            Device: "cuda:0",
+            Devices: ["cuda:0"],
+            DType: "float16",
+            KvCacheDType: "fp8",
+            EnablePrefixCaching: true,
+            MaxNumSeqs: 1,
+            MaxNumBatchedTokens: 8192,
+            ToolCallParser: "hermes");
         var strataReference = new StrataLoadRequest(
             referenceStrata,
             Backend: "intel",
@@ -293,6 +287,7 @@ public sealed class ModelConfigurationSeeder(
             DataDir = benchmarkStrataData,
             Backend = "nvidia",
             Model = "IQ3_XXS",
+            ContextSize = 131072,
             Drafting = "mtp",
             Vision = "off",
             Tune = "quick",
@@ -300,6 +295,7 @@ public sealed class ModelConfigurationSeeder(
         };
         var strataBenchmarkIntel = strataBenchmark with
         {
+            ModelPath = benchmarkStrataUltra,
             Backend = "intel",
             DataDir = benchmarkStrataData,
             Drafting = "mtp",
@@ -309,7 +305,7 @@ public sealed class ModelConfigurationSeeder(
         };
         var strataBenchmarkNvidia = strataBenchmarkIntel with
         {
-            ModelPath = referenceStrata,
+            ModelPath = benchmarkStrataCompact,
             Preset = "esi-qwen4-nvidia",
             Backend = "nvidia",
             DataDir = benchmarkStrataData,
@@ -317,6 +313,30 @@ public sealed class ModelConfigurationSeeder(
             TuneAllowSmall = false,
             SetValues = []
         };
+        var iAisBenchmark = new IaisLoadRequest(
+            benchmarkIais,
+            ConfigurationBackend.Iais,
+            MaxModelLength: 131072,
+            ParallelRequests: 1,
+            SpeculativeDecoding: "dflash",
+            DraftModel: Path.Combine(
+                modelRoot,
+                "urakozz",
+                "Qwen4-35B-A3B-DFlash2-W4A16-g64-AutoRound"),
+            PrefixSplitLast: true,
+            StartupTimeout: TimeSpan.FromMinutes(30));
+        var blineBenchmark = new BlineLoadRequest(
+            benchmarkBline,
+            ConfigurationBackend.Bline,
+            MaxModelLength: 131072,
+            TensorParallelSize: 1,
+            Slots: 4,
+            KvCacheType: "int4",
+            EnableDflash: true,
+            DraftModelPath: benchmarkBlineDflash,
+            CopyLookup: false,
+            VisionEnabled: false,
+            StartupTimeout: TimeSpan.FromMinutes(30));
 
         return
         [
@@ -324,18 +344,14 @@ public sealed class ModelConfigurationSeeder(
             new(Guid.Parse("568fdedd-3250-435f-bc1a-7eb3d8f9e04e"), "Reference", "Canonical LLama SYCL reference profile", referenceLlama, ConfigurationBackend.Llama, "llama.sycl", llamaReferenceSycl),
             new(Guid.Parse("6e17d85b-2e91-4074-995f-28acca4a8fb1"), "Reference", "Canonical LLama CUDA12 reference profile", referenceLlama, ConfigurationBackend.Llama, "llama.cuda12", llamaReferenceCuda),
             new(Guid.Parse("86062aed-0df9-4eb8-938d-63cf50003636"), "Reference", "Canonical OpenVINO reference profile", referenceOpenVino, ConfigurationBackend.OpenVino, "openvino", openVinoReference),
-            new(Guid.Parse("d6f3ec55-35b2-4913-b8b8-9262516786ce"), "Reference", "Canonical vLLM XPU reference profile", referenceVllm, ConfigurationBackend.Vllm, "vllm.xpu", vllmReferenceXpu),
-            new(Guid.Parse("9be22f17-0b45-4769-9f5f-22b3d0134716"), "Reference", "Canonical vLLM CUDA12 reference profile", referenceVllm, ConfigurationBackend.Vllm, "vllm.cuda12", vllmReferenceCuda),
-            new(Guid.Parse("b666178e-4654-4d97-a035-4bcbe14cbd40"), "Benchmark - Qwen4 - LLama Vulkan", "Canonical uncensored Qwen4 Vulkan benchmark profile", benchmarkQwen4Gguf, ConfigurationBackend.Llama, "llama.vulkan", llamaBenchmarkVulkan),
-            new(Guid.Parse("017c7a03-cf0f-4430-8518-f05691ffd5dc"), "Benchmark - Qwen4 - LLama SYCL", "Canonical uncensored Qwen4 SYCL benchmark profile", benchmarkQwen4Gguf, ConfigurationBackend.Llama, "llama.sycl", llamaBenchmarkSycl),
-            new(Guid.Parse("b4f35104-1123-472f-b656-a27720e87544"), "Benchmark - Qwen4 - LLama CUDA12", "Canonical uncensored Qwen4 CUDA12 benchmark profile", benchmarkQwen4Gguf, ConfigurationBackend.Llama, "llama.cuda12", llamaBenchmarkCuda),
-            new(Guid.Parse("0ed09ad3-1030-46d1-bdbe-5e72924d2f41"), "Benchmark - Qwen4 - OpenVINO", "Canonical Qwen4-35B-A3B INT4 OpenVINO benchmark profile", benchmarkOpenVino, ConfigurationBackend.OpenVino, "openvino", openVinoBenchmark),
-            new(Guid.Parse("cea2f591-8134-4f95-8777-97f8a5c02ee2"), "Benchmark - Qwen4 - vLLM XPU", "Canonical Qwen4-35B-A3B INT4 AutoRound vLLM XPU benchmark profile; requires an Intel XPU image with qwen4_moe support", benchmarkVllm, ConfigurationBackend.Vllm, "vllm.xpu", vllmBenchmarkXpu),
-            new(Guid.Parse("22848e29-e47a-43dc-a99b-7f29001b6371"), "Benchmark - Qwen4 - vLLM CUDA12", "Canonical Qwen4-35B-A3B INT4 AutoRound vLLM CUDA12 benchmark profile", benchmarkVllm, ConfigurationBackend.Vllm, "vllm.cuda12", vllmBenchmarkCuda),
-            new(Guid.Parse("7a1b8c20-6e4d-4f20-ae61-0d2c8f7b6a11"), "Benchmark - Qwen4 - XeServe XPU", "Native XeBit4.9 Qwen4-35B-A3B Docker profile for Intel Arc Xe2", benchmarkXeServe, ConfigurationBackend.Vllm, "vllm.xpu", xeServeBenchmarkXpu),
+            new(Guid.Parse("b666178e-4654-4d97-a035-4bcbe14cbd40"), "Benchmark - Qwen4 - LLama Vulkan", "Canonical uncensored Qwen4 Vulkan benchmark profile at 128K context", benchmarkQwen4Gguf, ConfigurationBackend.Llama, "llama.vulkan", llamaBenchmarkVulkan),
+            new(Guid.Parse("017c7a03-cf0f-4430-8518-f05691ffd5dc"), "Benchmark - Qwen4 - LLama SYCL", "Canonical uncensored Qwen4 SYCL benchmark profile at 128K context", benchmarkQwen4Gguf, ConfigurationBackend.Llama, "llama.sycl", llamaBenchmarkSycl),
+            new(Guid.Parse("b4f35104-1123-472f-b656-a27720e87544"), "Benchmark - Qwen4 - LLama CUDA12", "Canonical uncensored Qwen4 CUDA12 benchmark profile at 128K context", benchmarkQwen4Gguf, ConfigurationBackend.Llama, "llama.cuda12", llamaBenchmarkCuda),
+            new(Guid.Parse("61f3a1ac-4a15-4d8a-a5d2-9a4d0ed26d9e"), "Benchmark - Qwen4 - Intel Arc Inference Server", "Qwen4-35B-A3B W4A16 on Arc Pro B70 at 128K context", benchmarkIais, ConfigurationBackend.Iais, "iais", iAisBenchmark),
+            new(Guid.Parse("9d3e7aa5-5cb1-45c2-9f1c-2ee7c2b7a910"), "Benchmark - Muse - B-Line", "Muse-Glimmer-1.5-30B B-Line W4-g32 on Arc Pro B70 at 128K context", benchmarkBline, ConfigurationBackend.Bline, "bline", blineBenchmark),
             new(Guid.Parse("0c6ef8e2-6a54-4dd0-83cb-2c47e3b8c1d0"), "Reference", "Canonical Strata Intel reference profile at 256K context", referenceStrata, ConfigurationBackend.Strata, "strata.intel", strataReference),
-            new(Guid.Parse("5a1d7f0b-4e82-4a18-a6b5-2f5b7e3c9d11"), "Benchmark - Qwen4 - Strata Intel", "Canonical prepared Qwen4 Strata Intel benchmark profile", benchmarkStrata, ConfigurationBackend.Strata, "strata.intel", strataBenchmarkIntel),
-            new(Guid.Parse("f8f9c0d8-86b5-4e77-8f08-6d62f6ad7c9b"), "Benchmark - Qwen4 - Strata NVIDIA", "Canonical uncensored Qwen4 Strata NVIDIA benchmark profile at 256K context", referenceStrata, ConfigurationBackend.Strata, "strata.intel", strataBenchmarkNvidia)
+            new(Guid.Parse("5a1d7f0b-4e82-4a18-a6b5-2f5b7e3c9d11"), "Benchmark - Qwen4 - Strata Intel", "Canonical prepared Qwen4 Strata Intel benchmark profile at 128K context", benchmarkStrata, ConfigurationBackend.Strata, "strata.intel", strataBenchmarkIntel),
+            new(Guid.Parse("f8f9c0d8-86b5-4e77-8f08-6d62f6ad7c9b"), "Benchmark - Qwen4 - Strata NVIDIA", "Canonical uncensored Qwen4 Strata NVIDIA benchmark profile at 128K context", referenceStrata, ConfigurationBackend.Strata, "strata.nvidia", strataBenchmarkNvidia)
         ];
     }
 
@@ -343,6 +359,8 @@ public sealed class ModelConfigurationSeeder(
     {
         var candidates = new[]
         {
+            Path.Combine(modelRoot, "uncensored", "Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS", "Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00001-of-00002.gguf"),
+            "/mnt/synology-backup/models/uncensored/Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS/Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00001-of-00002.gguf",
             Path.Combine(modelRoot, "UD-IQ4_XS", "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"),
             "/mnt/synology-backup/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
             "/home/llm/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
@@ -356,8 +374,8 @@ public sealed class ModelConfigurationSeeder(
                 "00002-of-$1.gguf",
                 RegexOptions.IgnoreCase);
             if (File.Exists(candidate) && File.Exists(secondShard) &&
-                new FileInfo(candidate).Length > 0 &&
-                new FileInfo(secondShard).Length > 0)
+                new FileInfo(candidate).Length > 10_000_000_000 &&
+                new FileInfo(secondShard).Length > 10_000_000_000)
                 return candidate;
         }
 

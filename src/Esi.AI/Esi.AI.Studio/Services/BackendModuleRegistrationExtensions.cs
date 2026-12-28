@@ -1,7 +1,5 @@
 using Esi.AI.Backend.Abstractions;
 using Esi.AI.Backend;
-using Esi.AI.Backend.Vllm.Cuda12;
-using Esi.AI.Backend.Vllm.Xpu;
 using Esi.AI.Backend.Strata;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,9 +18,10 @@ public static class BackendModuleRegistrationExtensions
         services.AddBackendModule(new LlamaSyclDockerBackendModule());
         services.AddBackendModule(new LlamaVulkanDockerBackendModule());
         services.AddBackendModule(new OpenVinoDockerBackendModule());
-        services.AddBackendModule(new VllmCuda12BackendModule());
-        services.AddBackendModule(new VllmXpuBackendModule());
         services.AddBackendModule(new StrataBackendModule());
+        services.AddBackendModule(new StrataNvidiaBackendModule());
+        services.AddBackendModule(new IaisDockerBackendModule());
+        services.AddBackendModule(new BlineDockerBackendModule());
         return services;
     }
 }

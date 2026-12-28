@@ -2,47 +2,50 @@
 
 @inject NavigationManager NavigationManager
 
-<div class="studio-brand">
-    <a href="" aria-label="Esi.AI Studio home">
-        <span class="studio-brand-mark" aria-hidden="true">E</span>
-        <span>
-            <strong>Esi.AI</strong>
-            <small>Studio control</small>
-        </span>
-    </a>
-</div>
+<div class="navmenu-root">
+    <div class="studio-brand">
+        <a href="" aria-label="Esi.AI Studio home">
+            <span class="studio-brand-mark" aria-hidden="true">E</span>
+            <span>
+                <strong>Esi.AI</strong>
+                <small>Studio control</small>
+            </span>
+        </a>
+    </div>
 
-<div class="studio-navigation">
-    <nav id="studio-navigation" aria-label="Studio navigation">
-        <NavLink href="/" Match="NavLinkMatch.All">Overview</NavLink>
-        <NavLink href="/backends">Backends</NavLink>
-        <NavLink href="/models">Models</NavLink>
-        <NavLink href="/benchmark">Benchmark</NavLink>
-        <NavLink href="/training">Training</NavLink>
-        <NavLink href="/webapi">Web API</NavLink>
-        <NavLink href="/chats">Chats</NavLink>
-        <NavLink href="/copilot">Copilot</NavLink>
-        <NavLink href="/flow">Flow</NavLink>
-        <NavLink href="/provider">Provider</NavLink>
-        <NavLink href="/inference-logs">Inference logs</NavLink>
-        <NavLink href="/settings">Settings</NavLink>
-        <NavLink href="/auth">Auth required</NavLink>
+    <div class="studio-navigation">
+        <nav id="studio-navigation" aria-label="Studio navigation">
+            <NavLink href="/" Match="NavLinkMatch.All">Overview</NavLink>
+            <NavLink href="/backends">Backends</NavLink>
+            <NavLink href="/models">Models</NavLink>
+            <NavLink href="/benchmark">Benchmark</NavLink>
+            <NavLink href="/training">Training</NavLink>
+            <NavLink href="/webapi">Web API</NavLink>
+            <NavLink href="/chats">Chats</NavLink>
+            <NavLink href="/appterminal/avatar">Avatar reception</NavLink>
+            <NavLink href="/copilot">Copilot</NavLink>
+            <NavLink href="/flow">Flow</NavLink>
+            <NavLink href="/provider">Provider</NavLink>
+            <NavLink href="/inference-logs">Inference logs</NavLink>
+            <NavLink href="/settings">Settings</NavLink>
+            <NavLink href="/auth">Auth required</NavLink>
 
-        <AuthorizeView>
-            <Authorized>
-                <NavLink href="/Account/Manage" data-enhance-nav="false">@context.User.Identity?.Name</NavLink>
-                <form action="Account/Logout" method="post" class="studio-logout-form">
-                    <AntiforgeryToken />
-                    <input type="hidden" name="ReturnUrl" value="@currentUrl" />
-                    <button type="submit">Log out</button>
-                </form>
-            </Authorized>
-            <NotAuthorized>
-                <NavLink href="/Account/Register" data-enhance-nav="false">Register</NavLink>
-                <NavLink href="/Account/Login" data-enhance-nav="false">Log in</NavLink>
-            </NotAuthorized>
-        </AuthorizeView>
-    </nav>
+            <AuthorizeView>
+                <Authorized>
+                    <NavLink href="/Account/Manage" data-enhance-nav="false">@context.User.Identity?.Name</NavLink>
+                    <form action="Account/Logout" method="post" class="studio-logout-form">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="ReturnUrl" value="@currentUrl" />
+                        <button type="submit">Log out</button>
+                    </form>
+                </Authorized>
+                <NotAuthorized>
+                    <NavLink href="/Account/Register" data-enhance-nav="false">Register</NavLink>
+                    <NavLink href="/Account/Login" data-enhance-nav="false">Log in</NavLink>
+                </NotAuthorized>
+            </AuthorizeView>
+        </nav>
+    </div>
 </div>
 
 @code {

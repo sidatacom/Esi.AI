@@ -39,6 +39,30 @@ public sealed class OpenAiSseMetricsTests
     }
 
     [TestMethod]
+    public async Task GenerateAsync_WhenUsageOmitsTokenCount_EstimatesNonZeroMetrics()
+    {
+        using var client = new HttpClient(new NoUsageSseHandler());
+        var request = new OpenAiBackendChatRequest(
+            "test",
+            "test-model",
+            "/models/test",
+            [new OpenAiChatMessage("user", "Hello")],
+            [new ChatMessage("user", "Hello")],
+            null,
+            new ChatGenerationOptions(MaxTokens: 64));
+
+        var result = await OpenAiSseChatClient.GenerateAsync(
+            client,
+            new Uri("http://127.0.0.1/v1/chat/completions"),
+            request);
+
+        Assert.IsTrue(result.TokenCount > 0);
+        Assert.IsNotNull(result.DecodeDurationMs);
+        Assert.IsTrue(result.DecodeDurationMs > 0);
+        Assert.IsTrue(result.TokensPerSecond > 0);
+    }
+
+    [TestMethod]
     public async Task GenerateAsync_WhenBackendReturnsReasoningOnly_PreservesReasoningAndUsage()
     {
         using var client = new HttpClient(new ReasoningSseHandler());
@@ -59,6 +83,23 @@ public sealed class OpenAiSseMetricsTests
         Assert.AreEqual("<think>reasoning</think>", result.Text);
         Assert.AreEqual(8, result.TokenCount);
         Assert.AreEqual("length", result.FinishReason);
+    }
+
+    private sealed class NoUsageSseHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            const string stream =
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Hello!\"},\"finish_reason\":null}]}\n\n" +
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+                "data: [DONE]\n\n";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(stream, Encoding.UTF8, "text/event-stream")
+            });
+        }
     }
 
     private sealed class FakeSseHandler : HttpMessageHandler

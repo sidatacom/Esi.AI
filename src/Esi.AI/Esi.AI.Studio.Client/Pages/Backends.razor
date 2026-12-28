@@ -728,11 +728,11 @@
 @if (IsPythonBackendTab(activeBackend))
 {
     <section class="config-panel">
-        <div class="section-heading"><div><p class="eyebrow">@(activeBackend == BackendTab.StrataIntel ? "STRATA DOCKER CONTAINER" : "VLLM DOCKER CONTAINER")</p><h2>Load configuration</h2></div><span class="step-label">01</span></div>
+        <div class="section-heading"><div><p class="eyebrow">@(IsStrataBackendTab(activeBackend) ? "STRATA DOCKER CONTAINER" : "VLLM DOCKER CONTAINER")</p><h2>Load configuration</h2></div><span class="step-label">01</span></div>
         <div class="field-row">
-            <div class="field-group"><label class="form-label" for="python-model">Model path or Hugging Face ID</label><InputText id="python-model" class="form-control" @bind-Value="pythonForm.ModelPath" @bind-Value:after="SaveSettingsAsync" placeholder="Qwen/Qwen3.8-Flash-Next" /></div>
+            <div class="field-group"><label class="form-label" for="python-model">Model path or Hugging Face ID</label><InputText id="python-model" class="form-control" @bind-Value="pythonForm.ModelPath" @bind-Value:after="SaveSettingsAsync" placeholder="Qwen/Qwen4-35B-A3B" /></div>
         </div>
-        @if (activeBackend == BackendTab.StrataIntel)
+        @if (IsStrataBackendTab(activeBackend))
         {
             <div class="field-row">
                 @foreach (var parameter in pythonForm.Strata.Definitions)
@@ -1090,7 +1090,7 @@ else if (activeBackend == BackendTab.OpenVino)
         </section>
     }
     <section class="telemetry-panel">
-        <div class="section-heading"><div><p class="eyebrow">RUNTIME TELEMETRY</p><h2>@(activeBackend == BackendTab.StrataIntel ? "Strata container status" : "vLLM container status")</h2></div></div>
+        <div class="section-heading"><div><p class="eyebrow">RUNTIME TELEMETRY</p><h2>@(IsStrataBackendTab(activeBackend) ? "Strata container status" : "vLLM container status")</h2></div></div>
         <dl class="telemetry-grid">
             <dt>Engine</dt><dd>@GetBackendLabel(activeBackend)</dd>
             <dt>Docker image</dt><dd>@GetContainerImageLabel(activeBackend)</dd>
@@ -1352,7 +1352,7 @@ else if (activeBackend == BackendTab.OpenVino)
     {
         BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => isLoading || !IsBackendPrerequisitesReady || !string.Equals(Path.GetExtension(CurrentModelPath), ".gguf", StringComparison.OrdinalIgnoreCase),
         BackendTab.OpenVino => isOpenVinoLoading || isOpenVinoProfilePathDirty || !IsOpenVinoValidationReady || string.IsNullOrWhiteSpace(openVinoState.Device),
-        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel => isPythonLoading || !IsBackendPrerequisitesReady,
+        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel or BackendTab.StrataNvidia => isPythonLoading || !IsBackendPrerequisitesReady,
         _ => true
     };
 
@@ -1361,7 +1361,7 @@ else if (activeBackend == BackendTab.OpenVino)
         BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => isLoading ? "Starting Llama container..." : "Load model",
         BackendTab.OpenVino => isOpenVinoLoading ? "Loading model..." : "Load model",
         BackendTab.VllmCuda12 or BackendTab.VllmXpu => isPythonLoading ? "Starting vLLM container..." : "Load vLLM model",
-        BackendTab.StrataIntel => isPythonLoading ? "Starting Strata container..." : "Load Strata model",
+        BackendTab.StrataIntel or BackendTab.StrataNvidia => isPythonLoading ? "Starting Strata container..." : "Load Strata model",
         _ => "Load model"
     };
 
@@ -1377,8 +1377,9 @@ else if (activeBackend == BackendTab.OpenVino)
         BackendTab.VllmCuda12 => "vllm/vllm-openai:v0.28.0",
         BackendTab.VllmXpu => "vllm/vllm-openai-xpu:v0.28.0",
         BackendTab.StrataIntel when string.Equals(pythonForm.Strata.Get<string>("backend"), "nvidia", StringComparison.OrdinalIgnoreCase) =>
-            "ghcr.io/niko1221/strata:0.2.24-cuda12",
-        BackendTab.StrataIntel => "ghcr.io/niko1221/strata:0.2.24-sycl",
+            "ghcr.io/niko1221/strata:0.2.38-cuda12",
+        BackendTab.StrataIntel => "ghcr.io/niko1221/strata:0.2.38-sycl",
+        BackendTab.StrataNvidia => "ghcr.io/niko1221/strata:0.2.38-cuda12",
         _ => "Docker container"
     };
 
@@ -1500,7 +1501,11 @@ else if (activeBackend == BackendTab.OpenVino)
                 ConfigurationBackend.Vllm => entry.Vendor.Equals("Intel / XPU", StringComparison.OrdinalIgnoreCase)
                     ? BackendTab.VllmXpu
                     : BackendTab.VllmCuda12,
-                ConfigurationBackend.Strata => BackendTab.StrataIntel,
+                ConfigurationBackend.Strata => entry.Vendor.Equals("Intel / XPU", StringComparison.OrdinalIgnoreCase)
+                    ? BackendTab.StrataIntel
+                    : BackendTab.StrataNvidia,
+                ConfigurationBackend.Iais => BackendTab.Iais,
+                ConfigurationBackend.Bline => BackendTab.Bline,
                 ConfigurationBackend.OpenVino => BackendTab.OpenVino,
                 _ => (BackendTab?)null
             };
@@ -1522,7 +1527,7 @@ else if (activeBackend == BackendTab.OpenVino)
             : "Intel / XPU";
         var matchingEntry = state.Entries.FirstOrDefault(entry =>
             entry.BackendId.Equals(backendId, StringComparison.OrdinalIgnoreCase) &&
-            (activeBackend != BackendTab.StrataIntel || entry.Vendor.Equals(strataVendor, StringComparison.OrdinalIgnoreCase)));
+            (!IsStrataBackendTab(activeBackend) || entry.Vendor.Equals(strataVendor, StringComparison.OrdinalIgnoreCase)));
         if (activeBackend == BackendTab.OpenVino)
         {
             openVinoDiagnostics = matchingEntry?.OpenVinoDiagnostics;
@@ -1786,7 +1791,7 @@ else if (activeBackend == BackendTab.OpenVino)
                 BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => LoadModelAsync(),
                 BackendTab.OpenVino => LoadOpenVinoModelAsync(),
                 BackendTab.VllmCuda12 or BackendTab.VllmXpu => LoadVllmModelAsync(),
-                BackendTab.StrataIntel => LoadStrataModelAsync(),
+                BackendTab.StrataIntel or BackendTab.StrataNvidia => LoadStrataModelAsync(),
                 _ => Task.FromResult(false)
             });
         }
@@ -1954,7 +1959,7 @@ else if (activeBackend == BackendTab.OpenVino)
 
     private async Task RefreshLlamaRoutingDevicesAsync()
     {
-        if (IsVllmBackendTab(activeBackend) || activeBackend == BackendTab.StrataIntel)
+        if (IsVllmBackendTab(activeBackend) || IsStrataBackendTab(activeBackend))
         {
             var vllmVariantId = BackendTabOptions.Single(option => option.Backend == activeBackend).Id;
             try
@@ -2150,6 +2155,8 @@ else if (activeBackend == BackendTab.OpenVino)
         }
         else if (IsVllmBackendTab(backend))
             ConfigureVllmBackend(backend);
+        else if (IsStrataBackendTab(backend))
+            pythonForm.Strata.Set("backend", backend == BackendTab.StrataNvidia ? "nvidia" : "intel");
 
         if (persistSettings)
             await PersistSelectedBackendAsync(backend);
@@ -2216,6 +2223,8 @@ else if (activeBackend == BackendTab.OpenVino)
                 pythonForm.Reset();
                 ConfigureVllmBackend(backend);
             }
+            else if (IsStrataBackendTab(backend))
+                pythonForm.Strata.Set("backend", backend == BackendTab.StrataNvidia ? "nvidia" : "intel");
         }
         await RestoreBackendRoutingSettingsAsync(backend);
         await InvokeAsync(StateHasChanged);
@@ -2299,16 +2308,18 @@ else if (activeBackend == BackendTab.OpenVino)
         new(BackendTab.LlamaCuda12, ConfigurationBackend.Llama, "llama.cuda12", "llama.cuda12", "Llama CUDA 12", "NVIDIA CUDA inference", "llama"),
         new(BackendTab.LlamaSycl, ConfigurationBackend.Llama, "llama.sycl", "llama.sycl", "Llama SYCL 16", "Intel SYCL inference", "llama"),
         new(BackendTab.OpenVino, ConfigurationBackend.OpenVino, "openvino", "openvino", "OpenVINO", "Intel GPU and NPU inference", "other"),
-        new(BackendTab.VllmCuda12, ConfigurationBackend.Vllm, "vllm.cuda12", "vllm.cuda12", "vLLM CUDA 12", "NVIDIA CUDA inference server", "vllm"),
-        new(BackendTab.VllmXpu, ConfigurationBackend.Vllm, "vllm.xpu", "vllm.xpu", "vLLM Intel XPU", "Intel XPU inference server", "vllm"),
-        new(BackendTab.StrataIntel, ConfigurationBackend.Strata, "strata.intel", "strata.intel", "Strata", "Qwen4 Strata SYCL / CUDA engine", "strata")
+        new(BackendTab.StrataIntel, ConfigurationBackend.Strata, "strata.intel", "strata.intel", "Strata Intel", "SYCL / XPU inference", "strata"),
+        new(BackendTab.StrataNvidia, ConfigurationBackend.Strata, "strata.nvidia", "strata.nvidia", "Strata NVIDIA", "CUDA inference", "strata"),
+        new(BackendTab.Iais, ConfigurationBackend.Iais, "iais", "iais", "Intel Arc Inference Server", "B70/B65/B60 OpenAI-compatible engine", "iais"),
+        new(BackendTab.Bline, ConfigurationBackend.Bline, "bline", "bline", "B-Line", "B70/B65/B60 C++20/SYCL engine", "bline")
     ];
 
     private static readonly IReadOnlyList<BackendTabGroup> BackendTabGroups =
     [
         new("backend-visibility-llama", "Llama", BackendTabOptions.Where(option => option.GroupId == "llama").ToArray()),
-        new("backend-visibility-vllm", "vLLM", BackendTabOptions.Where(option => option.GroupId == "vllm").ToArray()),
         new("backend-visibility-strata", "Strata", BackendTabOptions.Where(option => option.GroupId == "strata").ToArray()),
+        new("backend-visibility-iais", "Intel Arc Inference Server", BackendTabOptions.Where(option => option.GroupId == "iais").ToArray()),
+        new("backend-visibility-bline", "B-Line", BackendTabOptions.Where(option => option.GroupId == "bline").ToArray()),
         new("backend-visibility-other", "OpenVINO", BackendTabOptions.Where(option => option.GroupId == "other").ToArray())
     ];
 
@@ -2350,7 +2361,7 @@ else if (activeBackend == BackendTab.OpenVino)
     {
         BackendTab.OpenVino => $"{openVinoDiagnostics?.Devices.Count ?? 0} detected",
         BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => $"{GetLlamaRoutingDevices().Count} detected",
-        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel => $"{GetCurrentPythonDeviceRoutes().Count()} available",
+        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel or BackendTab.StrataNvidia => $"{GetCurrentPythonDeviceRoutes().Count()} available",
         _ => "0 available"
     };
 
@@ -2522,7 +2533,8 @@ else if (activeBackend == BackendTab.OpenVino)
             activeBackend = lastSelectedTab ?? backendTabPreferences.LastSelectedBackend switch
             {
                 ConfigurationBackend.OpenVino => BackendTab.OpenVino,
-                ConfigurationBackend.Vllm => BackendTab.VllmCuda12,
+                ConfigurationBackend.Vllm => BackendTab.LlamaVulkan,
+                ConfigurationBackend.Strata => BackendTab.StrataIntel,
                 ConfigurationBackend.Llama => BackendPageState.ResolveLlamaBackendName(llamaState.Backend),
                 _ => savedOpenVinoPath ? BackendTab.OpenVino : BackendTab.LlamaVulkan
             };
@@ -2540,7 +2552,7 @@ else if (activeBackend == BackendTab.OpenVino)
                 string.Equals(item.BackendVariantId, CurrentBackendVariantId, StringComparison.OrdinalIgnoreCase));
             if (IsPythonBackendTab(activeBackend) && savedBackendSettings is not null)
             {
-                if (activeBackend == BackendTab.StrataIntel)
+                if (IsStrataBackendTab(activeBackend))
                 {
                     pythonForm.Load(BackendConfigurationJson.Deserialize<StrataLoadRequest>(
                         savedBackendSettings.ConfigurationJson,
@@ -2577,7 +2589,7 @@ else if (activeBackend == BackendTab.OpenVino)
             refreshRoutingDevicesAfterInitialization =
                 IsLlamaBackendTab(activeBackend) ||
                 IsVllmBackendTab(activeBackend) ||
-                activeBackend == BackendTab.StrataIntel;
+                IsStrataBackendTab(activeBackend);
 
             var savedRoutingSettings = savedSettings.FirstOrDefault(item =>
                 item.Backend == CurrentProfileBackend &&
@@ -3080,7 +3092,7 @@ else if (activeBackend == BackendTab.OpenVino)
     {
         BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl => CreateBackendTabData(llamaState),
         BackendTab.OpenVino => CreateBackendTabData(openVinoState),
-        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel => CreateBackendTabData(pythonForm),
+        BackendTab.VllmCuda12 or BackendTab.VllmXpu or BackendTab.StrataIntel or BackendTab.StrataNvidia => CreateBackendTabData(pythonForm),
         _ => CreateBackendTabData(llamaState)
     };
 
@@ -3111,6 +3123,8 @@ else if (activeBackend == BackendTab.OpenVino)
         ConfigurationBackend.Llama => "LLama",
         ConfigurationBackend.OpenVino => "OpenVINO",
         ConfigurationBackend.Vllm => "vLLM",
+        ConfigurationBackend.Iais => "Intel Arc Inference Server",
+        ConfigurationBackend.Bline => "B-Line",
         _ => backend.ToString()
     };
 
@@ -3236,7 +3250,8 @@ else if (activeBackend == BackendTab.OpenVino)
 
     private static bool IsLlamaBackendTab(BackendTab backend) => backend is BackendTab.LlamaVulkan or BackendTab.LlamaCuda12 or BackendTab.LlamaSycl;
     private static bool IsVllmBackendTab(BackendTab backend) => backend is BackendTab.VllmCuda12 or BackendTab.VllmXpu;
-    private static bool IsPythonBackendTab(BackendTab backend) => IsVllmBackendTab(backend) || backend == BackendTab.StrataIntel;
+    private static bool IsStrataBackendTab(BackendTab backend) => backend is BackendTab.StrataIntel or BackendTab.StrataNvidia;
+    private static bool IsPythonBackendTab(BackendTab backend) => IsVllmBackendTab(backend) || IsStrataBackendTab(backend);
 
     private static string GetLlamaBackendName(BackendTab backend) => backend switch
     {
@@ -3395,6 +3410,16 @@ else if (activeBackend == BackendTab.OpenVino)
             ApplyProfileTimeout(profile.InferenceTimeout);
             profileTargetModelPath = profile.ModelPath;
             activeBackend = BackendPageState.ResolveBackendTab(profile.Backend, profile.BackendVariantId);
+            if (profile.BackendVariantId?.StartsWith("strata.", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var strata = BackendConfigurationJson.Deserialize<StrataLoadRequest>(
+                    profile.ConfigurationJson,
+                    profile.BackendVariantId,
+                    ConfigurationJsonOptions);
+                pythonForm.Load(strata);
+                SetStrataDeviceRoute();
+            }
+            else
             switch (profile.Backend)
             {
                 case ConfigurationBackend.OpenVino:
@@ -3627,7 +3652,7 @@ else if (activeBackend == BackendTab.OpenVino)
             GetSelectedDeviceNames()), ConfigurationJsonOptions)
         : activeBackend == BackendTab.OpenVino
             ? openVinoState.ToSettings().ConfigurationJson
-            : activeBackend == BackendTab.StrataIntel
+            : IsStrataBackendTab(activeBackend)
                 ? BackendConfigurationJson.Serialize(
                     CurrentBackendVariantId,
                     pythonForm.ToStrataRequest(CurrentModelPath),
@@ -3788,7 +3813,7 @@ else if (activeBackend == BackendTab.OpenVino)
 
     private async Task SetPythonDeviceSelectedAsync(string device, bool selected)
     {
-        if (activeBackend == BackendTab.StrataIntel && selected)
+        if (IsStrataBackendTab(activeBackend) && selected)
         {
             pythonForm.Strata.Set(
                 "backend",
@@ -3808,7 +3833,7 @@ else if (activeBackend == BackendTab.OpenVino)
         }
 
         pythonForm.Device = pythonForm.Devices.FirstOrDefault() ?? string.Empty;
-        if (activeBackend == BackendTab.StrataIntel)
+        if (IsStrataBackendTab(activeBackend))
             SyncStrataGpuFromSelectedDevices();
         await SaveSettingsAsync();
         await RefreshBackendPrerequisitesAsync();
@@ -3852,7 +3877,7 @@ else if (activeBackend == BackendTab.OpenVino)
         pythonForm.Devices.RemoveAt(index);
         pythonForm.Devices.Insert(Math.Min(priority - 1, pythonForm.Devices.Count), device);
         pythonForm.Device = pythonForm.Devices.FirstOrDefault() ?? string.Empty;
-        if (activeBackend == BackendTab.StrataIntel)
+        if (IsStrataBackendTab(activeBackend))
             SyncStrataGpuFromSelectedDevices();
         await SaveSettingsAsync();
     }
@@ -3903,7 +3928,7 @@ else if (activeBackend == BackendTab.OpenVino)
                 device.Driver ?? string.Empty,
                 device.Route.StartsWith("xpu:", StringComparison.OrdinalIgnoreCase)
                     ? [BackendTab.VllmXpu, BackendTab.StrataIntel]
-                    : [BackendTab.VllmCuda12, BackendTab.StrataIntel]))
+                    : [BackendTab.VllmCuda12, BackendTab.StrataNvidia]))
             .ToArray();
 
         pythonForm.Devices.RemoveAll(device => !pythonDeviceRoutes.Any(route => string.Equals(route.Value, device, StringComparison.OrdinalIgnoreCase)));
@@ -3913,7 +3938,7 @@ else if (activeBackend == BackendTab.OpenVino)
     private IEnumerable<PythonDeviceRoute> GetCurrentPythonDeviceRoutes()
     {
         var routes = pythonDeviceRoutes.Where(route => route.Backends.Contains(activeBackend));
-        if (activeBackend != BackendTab.StrataIntel)
+        if (!IsStrataBackendTab(activeBackend))
             return routes;
 
         var routePrefix = string.Equals(

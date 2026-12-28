@@ -116,6 +116,64 @@ public sealed class LlamaVulkanBackendTests
     }
 
     [TestMethod]
+    public void ContainerStatus_WhenCpuIsSaturated_RemainsUsable()
+    {
+        var status = new DockerContainerStatus(
+            "fake-container-id",
+            "esi-ai-test",
+            true,
+            "running",
+            "healthy",
+            false,
+            false,
+            false,
+            false,
+            0,
+            string.Empty,
+            CpuPercent: 100.8,
+            MemoryUsageBytes: 625_000_000,
+            MemoryLimitBytes: 32_000_000_000,
+            PidCount: 25,
+            HostLoadAverage: 1,
+            HostMemoryUsageBytes: 13_000_000_000,
+            HostMemoryLimitBytes: 32_000_000_000);
+
+        Assert.IsTrue(status.IsUsable);
+        Assert.IsFalse(status.HostFreezeRisk);
+    }
+
+    [TestMethod]
+    public async Task LoadAsync_WhenReadinessReturnsThreeTransientFailures_WaitsUntilModelIsReady()
+    {
+        var modelPath = Path.Combine(Path.GetTempPath(), $"esi-ai-{Guid.NewGuid():N}.gguf");
+        await File.WriteAllBytesAsync(modelPath, [1]);
+        var host = new FakeDockerContainerHost();
+        using var client = new HttpClient(new DelayedFakeOpenAiHandler(
+            Path.GetFileNameWithoutExtension(modelPath),
+            transientFailures: 3));
+        using var runtime = new LlamaVulkanDockerRuntime(host, client);
+        using var configuration = JsonSerializer.SerializeToDocument(new LoadModelRequest(
+            modelPath,
+            "Vulkan",
+            -1,
+            32768,
+            new Dictionary<string, float>(),
+            new LlamaAdvancedSettings()));
+
+        try
+        {
+            await runtime.LoadAsync(new BackendLoadRequest(modelPath, "llama.vulkan", configuration.RootElement));
+
+            Assert.IsTrue(runtime.GetStatus().IsModelLoaded);
+        }
+        finally
+        {
+            await runtime.UnloadAsync(modelPath);
+            File.Delete(modelPath);
+        }
+    }
+
+    [TestMethod]
     public async Task LoadGenerateAndStop_WhenOpenAiContainerIsReady_StreamsResponseAndStopsContainer()
     {
         var modelPath = Path.Combine(Path.GetTempPath(), $"esi-ai-{Guid.NewGuid():N}.gguf");
@@ -205,6 +263,36 @@ public sealed class LlamaVulkanBackendTests
             DockerContainerHandle container,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(string.Empty);
+    }
+
+    private sealed class DelayedFakeOpenAiHandler(
+        string modelId,
+        int transientFailures) : HttpMessageHandler
+    {
+        private int readinessAttempts;
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/v1/models")
+            {
+                if (readinessAttempts++ < transientFailures)
+                {
+                    return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+                }
+
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        data = new[] { new { id = modelId } }
+                    }))
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        }
     }
 
     private sealed class FakeOpenAiHandler(string modelId) : HttpMessageHandler

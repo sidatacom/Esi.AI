@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Esi.AI.Backend.Abstractions/Esi.AI.Backend.Abstractions.csproj" />
+    <ProjectReference Include="../Esi.AI.Backend/Esi.AI.Backend.csproj" />
     <ProjectReference Include="../Esi.AI.Models/Esi.AI.Models.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.0" />
   </ItemGroup>

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 
 namespace Esi.AI.Backend;
 
@@ -36,7 +37,9 @@ public sealed record DockerContainerRequest(
     string? SharedMemorySize = null,
     bool MemlockUnlimited = false,
     bool Privileged = false,
-    int StopTimeoutSeconds = 10);
+    int StopTimeoutSeconds = 10,
+    string? Entrypoint = null,
+    IReadOnlyList<string>? EntrypointArguments = null);
 
 /// <summary>Maps a host directory into an inference container.</summary>
 /// <param name="HostPath">The existing host path.</param>
@@ -61,6 +64,68 @@ public sealed record DockerContainerHandle(
     Uri BaseAddress,
     int StopTimeoutSeconds = 10);
 
+/// <summary>Describes the Docker and Docker-health state of an inference container.</summary>
+/// <param name="Id">The exact Docker container ID.</param>
+/// <param name="Name">The container name.</param>
+/// <param name="Running">Whether Docker reports the container process as running.</param>
+/// <param name="State">Docker's container state, such as running, exited, dead, or restarting.</param>
+/// <param name="Health">Docker health status, or an empty value when no Docker health check exists.</param>
+/// <param name="Dead">Whether Docker reports the container itself as dead.</param>
+/// <param name="Paused">Whether Docker has paused the container process.</param>
+/// <param name="Restarting">Whether Docker is restarting the container.</param>
+/// <param name="OOMKilled">Whether the container was killed because of an out-of-memory condition.</param>
+/// <param name="ExitCode">The container exit code, when available.</param>
+/// <param name="Error">Docker's container error text, when available.</param>
+public sealed record DockerContainerStatus(
+    string Id,
+    string Name,
+    bool Running,
+    string State,
+    string Health,
+    bool Dead,
+    bool Paused,
+    bool Restarting,
+    bool OOMKilled,
+    int? ExitCode,
+    string? Error,
+    double CpuPercent = 0,
+    ulong MemoryUsageBytes = 0,
+    ulong MemoryLimitBytes = 0,
+    int PidCount = 0,
+    double HostLoadAverage = 0,
+    ulong HostMemoryUsageBytes = 0,
+    ulong HostMemoryLimitBytes = 0,
+    bool HostFreezeRisk = false)
+{
+    /// <summary>Returns whether the container is safe to use for inference.</summary>
+    public bool IsUsable =>
+        Running &&
+        !Dead &&
+        !Paused &&
+        !Restarting &&
+        !OOMKilled &&
+        string.IsNullOrWhiteSpace(Error) &&
+        !HostFreezeRisk &&
+        (string.IsNullOrWhiteSpace(Health) ||
+         string.Equals(Health, "healthy", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(Health, "starting", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Returns whether the status represents a zombie, hung, dead, exited, or unhealthy container.</summary>
+    public bool IsZombieOrHung =>
+        !Running ||
+        Dead ||
+        Paused ||
+        Restarting ||
+        OOMKilled ||
+        HostFreezeRisk ||
+        !string.IsNullOrWhiteSpace(Error) ||
+        string.Equals(State, "dead", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(State, "exited", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(State, "zombie", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(State, "removing", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(Health, "unhealthy", StringComparison.OrdinalIgnoreCase);
+}
+
 /// <summary>Starts, inspects, logs, and stops inference-engine containers through Docker.</summary>
 public interface IDockerContainerHost
 {
@@ -75,6 +140,30 @@ public interface IDockerContainerHost
     /// <param name="cancellationToken">A token that cancels the inspection.</param>
     /// <returns><see langword="true"/> when Docker reports the container as running.</returns>
     Task<bool> IsRunningAsync(DockerContainerHandle container, CancellationToken cancellationToken = default);
+
+    /// <summary>Inspects Docker state and health for exactly the identified container.</summary>
+    /// <param name="container">The container to inspect.</param>
+    /// <param name="cancellationToken">A token that cancels the inspection.</param>
+    /// <returns>A combined Docker process, health, deadlock, and exit status snapshot.</returns>
+    async Task<DockerContainerStatus> InspectAsync(
+        DockerContainerHandle container,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        var running = await IsRunningAsync(container, cancellationToken).ConfigureAwait(false);
+        return new DockerContainerStatus(
+            container.Id,
+            container.Name,
+            running,
+            running ? "running" : "exited",
+            string.Empty,
+            false,
+            false,
+            false,
+            false,
+            null,
+            null);
+    }
 
     /// <summary>Stops a container if it is still running.</summary>
     /// <param name="container">The container to stop.</param>
@@ -91,6 +180,22 @@ public interface IDockerContainerHost
 /// <summary>Implements Docker container lifecycle operations using the Docker CLI.</summary>
 public sealed class DockerContainerHost : IDockerContainerHost
 {
+    /// <summary>Checks whether the Linux host exposes an Intel DRM GPU device.</summary>
+    public static bool HasIntelGpu()
+    {
+        if (!OperatingSystem.IsLinux())
+            return false;
+        foreach (var cardDirectory in Directory.EnumerateDirectories("/sys/class/drm", "card*", SearchOption.TopDirectoryOnly))
+        {
+            var vendorPath = Path.Combine(cardDirectory, "device", "vendor");
+            if (File.Exists(vendorPath) &&
+                string.Equals(File.ReadAllText(vendorPath).Trim(), "0x8086", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <inheritdoc />
     public async Task<DockerContainerHandle> StartAsync(
         DockerContainerRequest request,
@@ -119,13 +224,45 @@ public sealed class DockerContainerHost : IDockerContainerHost
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(container);
+        var status = await InspectAsync(container, cancellationToken).ConfigureAwait(false);
+        return status.Running;
+    }
+
+    /// <inheritdoc />
+    public async Task<DockerContainerStatus> InspectAsync(
+        DockerContainerHandle container,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(container);
         var result = await ExecuteDockerAsync(
-            ["ps", "--quiet", "--filter", $"id={container.Id}"],
+            ["inspect", "--type", "container", container.Id],
             cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0)
             throw new InvalidOperationException($"Docker could not inspect '{container.Name}': {result.StandardError.Trim()}");
+        var status = ParseContainerStatus(container, result.StandardOutput);
+        if (!status.Running)
+            return status;
 
-        return !string.IsNullOrWhiteSpace(result.StandardOutput);
+        var stats = await ExecuteDockerAsync(
+            ["stats", "--no-stream", "--format", "{{json .}}", container.Id],
+            cancellationToken).ConfigureAwait(false);
+        if (stats.ExitCode != 0)
+            throw new InvalidOperationException($"Docker could not read stats for '{container.Name}': {stats.StandardError.Trim()}");
+
+        var snapshot = ReadHostSnapshot();
+        var containerStats = ParseContainerStats(stats.StandardOutput);
+        var hostFreezeRisk = IsHostFreezeRisk(snapshot, containerStats);
+        return status with
+        {
+            CpuPercent = containerStats.CpuPercent,
+            MemoryUsageBytes = containerStats.MemoryUsageBytes,
+            MemoryLimitBytes = containerStats.MemoryLimitBytes,
+            PidCount = containerStats.PidCount,
+            HostLoadAverage = snapshot.LoadAverage,
+            HostMemoryUsageBytes = snapshot.MemoryUsageBytes,
+            HostMemoryLimitBytes = snapshot.MemoryLimitBytes,
+            HostFreezeRisk = hostFreezeRisk
+        };
     }
 
     /// <inheritdoc />
@@ -134,26 +271,14 @@ public sealed class DockerContainerHost : IDockerContainerHost
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(container);
-        var exists = await ExecuteDockerAsync(
-            ["ps", "--all", "--quiet", "--filter", $"id={container.Id}"],
+        var stop = await ExecuteDockerAsync(
+            ["stop", "--time", container.StopTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture), container.Id],
             cancellationToken).ConfigureAwait(false);
-        if (exists.ExitCode != 0)
-            throw new InvalidOperationException($"Docker could not inspect '{container.Name}': {exists.StandardError.Trim()}");
-        if (string.IsNullOrWhiteSpace(exists.StandardOutput))
-            return;
-
-        if (!await IsRunningAsync(container, cancellationToken).ConfigureAwait(false))
+        if (stop.ExitCode != 0)
         {
             await RemoveAsync(container, cancellationToken).ConfigureAwait(false);
             return;
         }
-
-        var result = await ExecuteDockerAsync(
-            ["stop", "--time", container.StopTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture), container.Id],
-            cancellationToken).ConfigureAwait(false);
-        if (result.ExitCode != 0 && await IsRunningAsync(container, cancellationToken).ConfigureAwait(false))
-            throw new InvalidOperationException($"Docker failed to stop '{container.Name}': {result.StandardError.Trim()}");
-
         await RemoveAsync(container, cancellationToken).ConfigureAwait(false);
     }
 
@@ -195,6 +320,8 @@ public sealed class DockerContainerHost : IDockerContainerHost
             arguments.AddRange(["--ulimit", "memlock=-1:-1"]);
         if (request.Privileged)
             arguments.Add("--privileged");
+        if (!string.IsNullOrWhiteSpace(request.Entrypoint))
+            arguments.AddRange(["--entrypoint", request.Entrypoint]);
 
         if (request.UseAllNvidiaGpus)
         {
@@ -217,6 +344,8 @@ public sealed class DockerContainerHost : IDockerContainerHost
             arguments.AddRange(["--env", $"{key}={value}"]);
 
         arguments.Add(request.Image);
+        if (request.EntrypointArguments is { Count: > 0 })
+            arguments.AddRange(request.EntrypointArguments);
         arguments.AddRange(request.Arguments);
         return arguments;
     }
@@ -292,6 +421,220 @@ public sealed class DockerContainerHost : IDockerContainerHost
         }
     }
 
+    public static DockerContainerStatus ParseContainerStatus(
+        DockerContainerHandle container,
+        string inspectJson)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(inspectJson);
+        using var document = JsonDocument.Parse(inspectJson);
+        var root = document.RootElement;
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            if (root.GetArrayLength() == 0)
+                throw new InvalidOperationException($"Docker returned no inspection record for '{container.Name}'.");
+            root = root[0];
+        }
+
+        var state = root.TryGetProperty("State", out var stateElement) &&
+                    stateElement.ValueKind == JsonValueKind.Object
+            ? stateElement
+            : default;
+
+        static string ReadString(JsonElement element, string propertyName)
+        {
+            return element.ValueKind == JsonValueKind.Object &&
+                   element.TryGetProperty(propertyName, out var value) &&
+                   value.ValueKind == JsonValueKind.String
+                ? value.GetString() ?? string.Empty
+                : string.Empty;
+        }
+
+        static bool ReadBool(JsonElement element, string propertyName)
+        {
+            return element.ValueKind == JsonValueKind.Object &&
+                   element.TryGetProperty(propertyName, out var value) &&
+                   value.ValueKind is JsonValueKind.True;
+        }
+
+        static int? ReadInt(JsonElement element, string propertyName)
+        {
+            return element.ValueKind == JsonValueKind.Object &&
+                   element.TryGetProperty(propertyName, out var value) &&
+                   value.ValueKind == JsonValueKind.Number &&
+                   value.TryGetInt32(out var number)
+                ? number
+                : null;
+        }
+
+        var stateName = ReadString(state, "Status");
+        var running = ReadBool(state, "Running");
+        var dead = ReadBool(state, "Dead");
+        var paused = ReadBool(state, "Paused");
+        var restarting = ReadBool(state, "Restarting");
+        var oomKilled = ReadBool(state, "OOMKilled");
+        var exitCode = ReadInt(state, "ExitCode");
+        var error = ReadString(state, "Error");
+        var health = string.Empty;
+        if (state.ValueKind == JsonValueKind.Object &&
+            state.TryGetProperty("Health", out var healthElement) &&
+            healthElement.ValueKind == JsonValueKind.Object)
+        {
+            health = ReadString(healthElement, "Status");
+        }
+
+        return new DockerContainerStatus(
+            container.Id,
+            container.Name,
+            running,
+            stateName,
+            health,
+            dead,
+            paused,
+            restarting,
+            oomKilled,
+            exitCode,
+            string.IsNullOrWhiteSpace(error) ? null : error);
+    }
+
+    public sealed record DockerContainerStats(
+        double CpuPercent,
+        ulong MemoryUsageBytes,
+        ulong MemoryLimitBytes,
+        int PidCount);
+
+    private sealed record HostResourceSnapshot(
+        double LoadAverage,
+        ulong MemoryUsageBytes,
+        ulong MemoryLimitBytes,
+        ulong SwapUsageBytes);
+
+    public static DockerContainerStats ParseContainerStats(string statsJson)
+    {
+        if (string.IsNullOrWhiteSpace(statsJson))
+            return new DockerContainerStats(0, 0, 0, 0);
+
+        using var document = JsonDocument.Parse(statsJson.Trim().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)[0]);
+        var root = document.RootElement;
+
+        static double ReadPercent(JsonElement element, string propertyName)
+        {
+            if (!element.TryGetProperty(propertyName, out var value) ||
+                value.ValueKind != JsonValueKind.String)
+                return 0;
+            var text = value.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+                return 0;
+            text = text.Trim().TrimEnd('%');
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent)
+                ? percent
+                : 0;
+        }
+
+        static ulong ReadBytes(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return 0;
+            text = text.Trim();
+            var suffixStart = text.IndexOfAny(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.']);
+            if (suffixStart < 0)
+                return 0;
+            var suffixStartIndex = suffixStart;
+            while (suffixStartIndex < text.Length &&
+                   (char.IsDigit(text[suffixStartIndex]) || text[suffixStartIndex] is '.' or '+'))
+                suffixStartIndex++;
+            var number = text[..suffixStartIndex];
+            var suffix = text[suffixStartIndex..].Trim();
+            if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+                return 0;
+            return suffix.ToUpperInvariant() switch
+            {
+                "B" => (ulong)Math.Max(0, value),
+                "KB" or "KIB" => (ulong)Math.Max(0, value * 1024),
+                "MB" or "MIB" => (ulong)Math.Max(0, value * 1024 * 1024),
+                "GB" or "GIB" => (ulong)Math.Max(0, value * 1024 * 1024 * 1024),
+                "TB" or "TIB" => (ulong)Math.Max(0, value * 1024 * 1024 * 1024 * 1024),
+                _ => 0
+            };
+        }
+
+        var cpu = ReadPercent(root, "CPUPerc");
+        string? memoryUsage = root.TryGetProperty("MemUsage", out var memoryUsageElement) &&
+                              memoryUsageElement.ValueKind == JsonValueKind.String
+            ? memoryUsageElement.GetString()
+            : null;
+        var memoryParts = memoryUsage?.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
+        var usage = memoryParts.Length > 0 ? ReadBytes(memoryParts[0]) : 0;
+        var limit = memoryParts.Length > 1 ? ReadBytes(memoryParts[1]) : 0;
+        var pidCount = 0;
+        if (root.TryGetProperty("PIDs", out var pidElement) &&
+            pidElement.ValueKind == JsonValueKind.String &&
+            int.TryParse(pidElement.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedPidCount))
+            pidCount = parsedPidCount;
+
+        return new DockerContainerStats(cpu, usage, limit, pidCount);
+    }
+
+    private static HostResourceSnapshot ReadHostSnapshot()
+    {
+        var loadAverage = 0d;
+        if (OperatingSystem.IsLinux() && File.Exists("/proc/loadavg"))
+        {
+            var fields = File.ReadAllText("/proc/loadavg").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length > 0)
+                double.TryParse(fields[0], NumberStyles.Float, CultureInfo.InvariantCulture, out loadAverage);
+        }
+
+        ulong memoryLimit = 0;
+        ulong memoryAvailable = 0;
+        ulong swapTotal = 0;
+        ulong swapFree = 0;
+        if (OperatingSystem.IsLinux() && File.Exists("/proc/meminfo"))
+        {
+            foreach (var line in File.ReadLines("/proc/meminfo"))
+            {
+                var parts = line.Split(':', 2, StringSplitOptions.TrimEntries);
+                if (parts.Length != 2)
+                    continue;
+                var values = parts[1].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (values.Length == 0 ||
+                    !ulong.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var kilobytes))
+                    continue;
+                if (parts[0] is "MemTotal")
+                    memoryLimit = kilobytes * 1024;
+                if (parts[0] is "MemAvailable")
+                    memoryAvailable = kilobytes * 1024;
+                if (parts[0] is "SwapTotal")
+                    swapTotal = kilobytes * 1024;
+                if (parts[0] is "SwapFree")
+                    swapFree = kilobytes * 1024;
+            }
+        }
+
+        var memoryUsage = memoryLimit > memoryAvailable
+            ? memoryLimit - memoryAvailable
+            : 0;
+        var swapUsage = swapTotal > swapFree ? swapTotal - swapFree : 0;
+        return new HostResourceSnapshot(loadAverage, memoryUsage, memoryLimit, swapUsage);
+    }
+
+    private static bool IsHostFreezeRisk(
+        HostResourceSnapshot host,
+        DockerContainerStats container)
+    {
+        var hostMemoryPressure = host.MemoryLimitBytes > 0 &&
+            (double)host.MemoryUsageBytes / host.MemoryLimitBytes >= 0.90;
+        var containerMemoryPressure = container.MemoryLimitBytes > 0 &&
+            (double)container.MemoryUsageBytes / container.MemoryLimitBytes >= 0.85;
+        var processorPressure = host.LoadAverage > 0 &&
+            host.LoadAverage >= Environment.ProcessorCount * 1.50d;
+        var threadPressure = container.PidCount >= 1024;
+        var swapPressure = host.SwapUsageBytes > 0 &&
+            host.MemoryLimitBytes > 0 &&
+            host.SwapUsageBytes >= host.MemoryLimitBytes / 20;
+        return hostMemoryPressure || containerMemoryPressure || processorPressure ||
+               threadPressure || swapPressure;
+    }
+
     private static void ValidateRequest(DockerContainerRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -346,9 +689,11 @@ public sealed class DockerContainerHost : IDockerContainerHost
 
         var standardOutput = process.StandardOutput.ReadToEndAsync();
         var standardError = process.StandardError.ReadToEndAsync();
+        using var commandCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        commandCancellation.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            await process.WaitForExitAsync(commandCancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -367,8 +712,16 @@ public sealed class DockerContainerHost : IDockerContainerHost
         var result = await ExecuteDockerAsync(
             ["rm", "--force", container.Id],
             cancellationToken).ConfigureAwait(false);
-        if (result.ExitCode != 0)
-            throw new InvalidOperationException($"Docker failed to remove '{container.Name}': {result.StandardError.Trim()}");
+        if (result.ExitCode == 0)
+            return;
+
+        var inspection = await ExecuteDockerAsync(
+            ["inspect", "--type", "container", container.Id],
+            cancellationToken).ConfigureAwait(false);
+        if (inspection.ExitCode != 0)
+            return;
+
+        throw new InvalidOperationException($"Docker failed to remove '{container.Name}': {result.StandardError.Trim()}");
     }
 
     private sealed record DockerCommandResult(int ExitCode, string StandardOutput, string StandardError);

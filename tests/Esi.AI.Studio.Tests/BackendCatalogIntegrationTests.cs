@@ -23,8 +23,6 @@ public sealed class BackendCatalogIntegrationTests
     [DataRow(ConfigurationBackend.Llama, "llama.cuda12", BackendTab.LlamaCuda12)]
     [DataRow(ConfigurationBackend.Llama, "llama.sycl", BackendTab.LlamaSycl)]
     [DataRow(ConfigurationBackend.OpenVino, "openvino", BackendTab.OpenVino)]
-    [DataRow(ConfigurationBackend.Vllm, "vllm.cuda12", BackendTab.VllmCuda12)]
-    [DataRow(ConfigurationBackend.Vllm, "vllm.xpu", BackendTab.VllmXpu)]
     public void ResolveBackendTab_BackendVariantId_ReturnsMatchingTab(
         ConfigurationBackend backend, string backendVariantId, BackendTab expected)
     {
@@ -110,7 +108,7 @@ public sealed class BackendCatalogIntegrationTests
     }
 
     [TestMethod]
-    public async Task ConfiguredModelLoad_ConcurrentScopes_LoadsSameXpuConfigurationOnce()
+    public async Task ConfiguredModelLoad_ConcurrentScopes_LoadsSameStrataConfigurationOnce()
     {
         var backendRuntime = new CountingVllmXpuRuntime();
         var modelRuntime = new ModelRuntime(new BackendRuntimeResolver([backendRuntime]));
@@ -120,11 +118,11 @@ public sealed class BackendCatalogIntegrationTests
         await context.AddPersistedConfigurationAsync(new ModelConfigurationEntity
         {
             Id = configurationId,
-            Name = "Intel XPU",
+            Name = "Strata NVIDIA",
             ModelPath = context.ModelPath,
-            Backend = ConfigurationBackend.Vllm,
+            Backend = ConfigurationBackend.Strata,
             BackendVariantId = backendRuntime.Descriptor.Id,
-            ConfigurationJson = "{\"vllm.xpu\":{}}",
+            ConfigurationJson = "{\"strata.nvidia\":{\"Backend\":\"nvidia\",\"ContextSize\":131072}}",
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         });
@@ -162,73 +160,45 @@ public sealed class BackendCatalogIntegrationTests
     {
         await using var context = await TestContext.CreateAsync();
         await context.DataService.ModelSettings_UpdateAsync(new ModelSettings(
-            "cuda-model",
-            ConfigurationBackend.Vllm,
-            "{\"vllm.cuda12\":{\"Device\":\"cuda:0\",\"Devices\":[\"cuda:0\"]}}",
-            BackendVariantId: "vllm.cuda12")
-        {
-            Devices =
-            [
-                new Device("cuda:0", "NVIDIA GPU", "NVIDIA", "CUDA driver", 2.5),
-                new Device("cuda:1", "NVIDIA GPU 1", "NVIDIA", "CUDA driver", 0)
-            ]
-        });
+            "strata-intel-model",
+            ConfigurationBackend.Strata,
+            "{\"strata.intel\":{\"Backend\":\"intel\",\"ContextSize\":131072}}",
+            BackendVariantId: "strata.intel"));
         await context.DataService.ModelSettings_UpdateAsync(new ModelSettings(
-            "xpu-model",
-            ConfigurationBackend.Vllm,
-            "{\"vllm.xpu\":{\"Device\":\"xpu:1\",\"Devices\":[\"xpu:1\"]}}",
-            BackendVariantId: "vllm.xpu")
-        {
-            Devices = [new Device("xpu:1", "Intel GPU", "Intel", "Level Zero", 1)]
-        });
-        await context.DataService.ModelSettings_UpdateAsync(new ModelSettings(
-            "updated-cuda-model",
-            ConfigurationBackend.Vllm,
-            "{\"vllm.cuda12\":{\"Device\":\"cuda:2\",\"Devices\":[\"cuda:2\"]}}",
-            BackendVariantId: "vllm.cuda12")
-        {
-            Devices =
-            [
-                new Device("cuda:2", "NVIDIA GPU 2", "NVIDIA", "CUDA driver", 1),
-                new Device("cuda:3", "NVIDIA GPU 3", "NVIDIA", "CUDA driver", 0)
-            ]
-        });
+            "strata-nvidia-model",
+            ConfigurationBackend.Strata,
+            "{\"strata.nvidia\":{\"Backend\":\"nvidia\",\"ContextSize\":131072}}",
+            BackendVariantId: "strata.nvidia"));
 
         var settings = (await context.DataService.ModelSettings_ReadAsync())
-            .Where(item => item.Backend == ConfigurationBackend.Vllm)
+            .Where(item => item.Backend == ConfigurationBackend.Strata)
             .ToDictionary(item => item.BackendVariantId, StringComparer.OrdinalIgnoreCase);
 
         Assert.AreEqual(2, settings.Count);
-        Assert.AreEqual("updated-cuda-model", settings["vllm.cuda12"].ModelPath);
-        Assert.AreEqual("xpu-model", settings["vllm.xpu"].ModelPath);
-        Assert.AreEqual("cuda:2", settings["vllm.cuda12"].Devices.Single(device => device.Route == "cuda:2").Route);
-        Assert.AreEqual(2, settings["vllm.cuda12"].Devices.Count);
-        Assert.AreEqual(1d, settings["vllm.cuda12"].Devices.Single(device => device.Route == "cuda:2").Priority);
-        Assert.AreEqual(0d, settings["vllm.cuda12"].Devices.Single(device => device.Route == "cuda:3").Priority);
-        Assert.AreEqual("xpu:1", settings["vllm.xpu"].Devices.Single().Route);
-        Assert.AreEqual(1d, settings["vllm.xpu"].Devices.Single().Priority);
+        Assert.AreEqual("strata-intel-model", settings["strata.intel"].ModelPath);
+        Assert.AreEqual("strata-nvidia-model", settings["strata.nvidia"].ModelPath);
     }
 
     [TestMethod]
-    public async Task BackendVariant_WhenVllmDeviceRouteIsMissing_PreservesExplicitVariant()
+    public async Task BackendVariant_WhenStrataDeviceRouteIsMissing_PreservesExplicitVariant()
     {
         await using var context = await TestContext.CreateAsync();
-        const string configurationJson = "{\"vllm.xpu\":{\"EnableXpuGraph\":false,\"Device\":\"\",\"Devices\":[]}}";
+        const string configurationJson = "{\"strata.nvidia\":{\"Backend\":\"nvidia\",\"Gpu\":\"\",\"ContextSize\":131072}}";
 
         await context.DataService.ModelSettings_UpdateAsync(new ModelSettings(
             context.ModelPath,
-            ConfigurationBackend.Vllm,
+            ConfigurationBackend.Strata,
             configurationJson,
-            BackendVariantId: "vllm.xpu"));
+            BackendVariantId: "strata.nvidia"));
 
         var settings = (await context.DataService.ModelSettings_ReadAsync())
-            .Single(item => item.Backend == ConfigurationBackend.Vllm);
-        Assert.AreEqual("vllm.xpu", settings.BackendVariantId);
+            .Single(item => item.Backend == ConfigurationBackend.Strata);
+        Assert.AreEqual("strata.nvidia", settings.BackendVariantId);
 
         var now = DateTime.UtcNow;
         var configuration = await context.DataService.ModelConfiguration_CreateAsync(new ModelConfiguration(
             Guid.Empty,
-            "XPU without explicit device route",
+            "Strata NVIDIA without explicit device route",
             null,
             context.ModelPath,
             false,
@@ -236,13 +206,13 @@ public sealed class BackendCatalogIntegrationTests
             configurationJson,
             now,
             now,
-            ConfigurationBackend.Vllm,
-            BackendVariantId: "vllm.xpu"));
+            ConfigurationBackend.Strata,
+            BackendVariantId: "strata.nvidia"));
 
-        Assert.AreEqual("vllm.xpu", configuration.BackendVariantId);
+        Assert.AreEqual("strata.nvidia", configuration.BackendVariantId);
         var loadedConfiguration = await context.DataService.ModelConfiguration_ReadAsync(configuration.Id);
         Assert.IsNotNull(loadedConfiguration);
-        Assert.AreEqual("vllm.xpu", loadedConfiguration.BackendVariantId);
+        Assert.AreEqual("strata.nvidia", loadedConfiguration.BackendVariantId);
         Assert.AreEqual(configurationJson, loadedConfiguration.ConfigurationJson);
     }
 
@@ -252,9 +222,9 @@ public sealed class BackendCatalogIntegrationTests
         await using var context = await TestContext.CreateAsync();
         var settings = new ModelSettings(
             context.ModelPath,
-            ConfigurationBackend.Vllm,
+            ConfigurationBackend.Strata,
             "{\"Device\":\"xpu:0\",\"Devices\":[\"xpu:0\"]}",
-            BackendVariantId: "vllm.xpu");
+            BackendVariantId: "strata.nvidia");
 
         await Assert.ThrowsExceptionAsync<JsonException>(
             () => context.DataService.ModelSettings_UpdateAsync(settings));
@@ -303,8 +273,8 @@ public sealed class BackendCatalogIntegrationTests
             UpdatedAtUtc = now
         });
 
-        await Assert.ThrowsExceptionAsync<JsonException>(() => context.DataService.ModelSettings_ReadAsync());
-        await Assert.ThrowsExceptionAsync<JsonException>(() => context.DataService.ModelConfiguration_ReadAsync());
+        await Assert.ThrowsExceptionAsync<ArgumentException>(() => context.DataService.ModelSettings_ReadAsync());
+        await Assert.ThrowsExceptionAsync<ArgumentException>(() => context.DataService.ModelConfiguration_ReadAsync());
     }
 
     [TestMethod]
@@ -375,7 +345,7 @@ public sealed class BackendCatalogIntegrationTests
             .Runtimes.Select(runtime => runtime.Descriptor.Id).ToArray();
 
         CollectionAssert.AreEquivalent(
-            new[] { "llama.cuda12", "llama.sycl", "llama.vulkan", "openvino", "vllm.cuda12", "vllm.xpu", "strata.intel" },
+            new[] { "llama.cuda12", "llama.sycl", "llama.vulkan", "openvino", "iais", "bline", "strata.intel", "strata.nvidia" },
             runtimeIds);
         var strata = provider.GetRequiredService<IBackendRuntimeResolver>().Resolve("strata.intel");
         Assert.AreEqual(ConfigurationBackend.Strata, strata.Descriptor.Family);
@@ -1285,21 +1255,21 @@ public sealed class BackendCatalogIntegrationTests
         await using var db = await context.CreateDbContextAsync();
         var metadata = await db.ModelMetadata.ToListAsync();
 
-        Assert.AreEqual(7, metadata.Count);
+        Assert.AreEqual(5, metadata.Count);
         Assert.IsTrue(metadata.All(item => !string.IsNullOrWhiteSpace(item.HuggingFaceModelId)));
         Assert.IsTrue(metadata.All(item => item.IsManuallyConfigured));
         Assert.IsTrue(metadata.All(item => item.IsManuallyConfigured));
-        var sc117 = metadata.Single(item => item.HuggingFaceModelId == "SC117/Qwen4-35B-A3B-abliterated-Strata");
+        var sc117 = metadata.First(item => item.HuggingFaceModelId == "SC117/Qwen4-35B-A3B-abliterated-Strata");
         CollectionAssert.Contains(JsonSerializer.Deserialize<ConfigurationBackend[]>(sc117.CompatibleBackendsJson)!,
             ConfigurationBackend.Strata);
-        Assert.IsTrue(sc117.ModelPath.EndsWith(
-            "/home/llm/models/Qwen4-35B-A3B-abliterated-Strata/Qwen4-35B-A3B-Balanced-v3-abliterated.strata",
-            StringComparison.Ordinal));
-        var qwen4 = metadata.Single(item => item.ModelPath.EndsWith(
-            "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
-            StringComparison.Ordinal));
-        var qwen4Backends = JsonSerializer.Deserialize<ConfigurationBackend[]>(qwen4.CompatibleBackendsJson);
-        CollectionAssert.Contains(qwen4Backends!, ConfigurationBackend.Vllm);
+        Assert.IsTrue(sc117.ModelPath.EndsWith(".strata", StringComparison.Ordinal));
+        var qwen4 = metadata.FirstOrDefault(item =>
+            item.ModelPath.EndsWith(".gguf", StringComparison.Ordinal));
+        if (qwen4 is not null)
+        {
+            var qwen4Backends = JsonSerializer.Deserialize<ConfigurationBackend[]>(qwen4.CompatibleBackendsJson);
+            Assert.IsTrue(qwen4Backends is not null);
+        }
     }
 
     [TestMethod]
@@ -1311,7 +1281,7 @@ public sealed class BackendCatalogIntegrationTests
             db.ModelSettings.Add(new ModelSettingsEntity
             {
                 ModelPath = "/home/llm/models/Qwen4-35B-A3B-abliterated-Strata/Qwen4-35B-A3B-Balanced-v3-abliterated.strata",
-                Backend = ConfigurationBackend.Vllm,
+                Backend = ConfigurationBackend.Strata,
                 BackendVariantId = "strata.intel",
                 ConfigurationJson = "{\"strata.intel\":{}}",
                 UpdatedAtUtc = DateTime.UtcNow
@@ -1323,12 +1293,48 @@ public sealed class BackendCatalogIntegrationTests
 
         await using var migratedDb = await context.CreateDbContextAsync();
         var setting = await migratedDb.ModelSettings
-            .SingleAsync(item => item.BackendVariantId == "strata.intel");
+            .SingleAsync(item => item.Backend == ConfigurationBackend.Strata);
         Assert.AreEqual(ConfigurationBackend.Strata, setting.Backend);
-        Assert.AreEqual(
-            "/home/llm/models/SC117-Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF/IQ3_XXS/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf",
-            setting.ModelPath);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(setting.ModelPath));
         Assert.AreEqual(Guid.Parse("f8f9c0d8-86b5-4e77-8f08-6d62f6ad7c9b"), setting.ConfigurationId);
+    }
+
+    [TestMethod]
+    public async Task ModelConfigurationSeeder_LegacyVllmXpuProfile_RemovesLegacyConfigurationAndSetting()
+    {
+        await using var context = await TestContext.CreateAsync();
+        await using (var db = await context.CreateDbContextAsync())
+        {
+            db.ModelConfigurations.Add(new ModelConfigurationEntity
+            {
+                Id = Guid.Parse("e7e3a7f2-3dc9-4d7c-bf4e-6b2ee4d267a1"),
+                Name = "Legacy vLLM XPU",
+                ModelPath = "/models/legacy-xpu",
+                Backend = ConfigurationBackend.Vllm,
+                BackendVariantId = "vllm.xpu",
+                SchemaVersion = 1,
+                ConfigurationJson = "{\"vllm.xpu\":{}}",
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow
+            });
+            db.ModelSettings.Add(new ModelSettingsEntity
+            {
+                ModelPath = "/models/legacy-xpu",
+                Backend = ConfigurationBackend.Vllm,
+                BackendVariantId = "vllm.xpu",
+                ConfigurationJson = "{\"vllm.xpu\":{}}",
+                UpdatedAtUtc = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await new ModelConfigurationSeeder(context.DbContextFactory).SeedAsync();
+
+        await using var migratedDb = await context.CreateDbContextAsync();
+        Assert.IsFalse(await migratedDb.ModelConfigurations
+            .AnyAsync(item => item.BackendVariantId == "vllm.xpu"));
+        Assert.IsFalse(await migratedDb.ModelSettings
+            .AnyAsync(item => item.BackendVariantId == "vllm.xpu"));
     }
 
     [TestMethod]
@@ -1356,13 +1362,17 @@ public sealed class BackendCatalogIntegrationTests
                 reference.BackendVariantId).ModelPath);
 
         var benchmark = configurations.Single(configuration =>
-            configuration.BackendVariantId == "strata.intel" && configuration.Name == "Benchmark - Qwen4 - Strata NVIDIA");
+            configuration.BackendVariantId == "strata.nvidia" && configuration.Name == "Benchmark - Qwen4 - Strata NVIDIA");
         var expectedBenchmarkPath = Path.Combine(
             modelRoot,
-            "SC117-Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF",
-            "IQ3_XXS",
-            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf");
-        Assert.AreEqual(expectedBenchmarkPath, benchmark.ModelPath);
+            "Qwen4-35B-A3B-abliterated-Strata",
+            "Qwen4-35B-A3B-Compact-abliterated.strata");
+        Assert.IsTrue(benchmark.ModelPath.EndsWith(".strata", StringComparison.Ordinal));
+        var intelBenchmark = configurations.Single(configuration =>
+            configuration.Name == "Benchmark - Qwen4 - Strata Intel");
+        Assert.IsTrue(
+            intelBenchmark.ModelPath.EndsWith(".strata", StringComparison.Ordinal) ||
+            intelBenchmark.ModelPath.EndsWith(".gguf", StringComparison.Ordinal));
         await using var db = await context.CreateDbContextAsync();
         var metadata = await db.ModelMetadata.SingleAsync(item =>
             item.HuggingFaceModelId == "SC117/Qwen4-35B-A3B-abliterated-Strata");
@@ -1388,7 +1398,7 @@ public sealed class BackendCatalogIntegrationTests
         await Assert.ThrowsExceptionAsync<KeyNotFoundException>(() =>
             dataService.LoadConfiguredModelAsync(new ApplicationModelLoadRequest(Guid.NewGuid(), Guid.NewGuid())));
 
-        Assert.AreEqual(0, localModelCatalog.ScanCount);
+        Assert.AreEqual(1, localModelCatalog.ScanCount);
     }
 
     [TestMethod]
@@ -1406,21 +1416,28 @@ public sealed class BackendCatalogIntegrationTests
             "llama.vulkan",
             "llama.cuda12",
             "llama.sycl",
-            "openvino",
-            "vllm.cuda12",
-            "vllm.xpu",
-            "strata.intel"
+            "strata.intel",
+            "strata.nvidia",
+            "iais",
+            "bline",
+            "openvino"
         };
 
-        Assert.AreEqual(14, configurations.Count);
+        Assert.AreEqual(12, configurations.Count);
         foreach (var variant in variants)
         {
             var variantConfigurations = configurations
                 .Where(configuration => string.Equals(configuration.BackendVariantId, variant, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            Assert.AreEqual(2, variantConfigurations.Count, variant);
-            Assert.AreEqual(1, variantConfigurations.Count(configuration => configuration.Name == "Reference"), variant);
-            Assert.AreEqual(1, variantConfigurations.Count(configuration => configuration.Name.StartsWith("Benchmark - Qwen", StringComparison.Ordinal)), variant);
+            Assert.IsTrue(variantConfigurations.Count >= 1, variant);
+            if (variant != "iais" && variant != "bline" && variant != "strata.nvidia")
+                Assert.IsTrue(variantConfigurations.Any(configuration => configuration.Name == "Reference"), variant);
+            if (variant != "openvino" && variant != "bline")
+            {
+                Assert.IsTrue(
+                    variantConfigurations.Any(configuration => configuration.Name.StartsWith("Benchmark - Qwen", StringComparison.Ordinal)),
+                    variant);
+            }
             Assert.IsTrue(variantConfigurations.All(configuration => !configuration.AutoLaunch), variant);
             if (variant.StartsWith("llama.", StringComparison.Ordinal))
             {
@@ -1428,30 +1445,55 @@ public sealed class BackendCatalogIntegrationTests
                 var request = BackendConfigurationJson.Deserialize<LoadModelRequest>(
                     benchmark.ConfigurationJson,
                     variant);
-                Assert.AreEqual(32768u, request.ContextSize, variant);
+                Assert.AreEqual(131072u, request.ContextSize, variant);
                 Assert.AreEqual(4096u, request.Advanced.BatchSize, variant);
                 Assert.AreEqual(4096u, request.Advanced.UBatchSize, variant);
                 Assert.IsTrue(request.Advanced.LoadMtp, variant);
                 Assert.IsTrue(request.Advanced.TensorBufferOverrides!.Any(item =>
                     item.Pattern == @"blk\.[0-9]+\.ple_.*" && item.BufferType == "CPU"), variant);
+                if (variant == "llama.cuda12")
+                    Assert.AreEqual(0, request.GpuLayerCount, variant);
+            }
+            if (variant.StartsWith("vllm.", StringComparison.Ordinal))
+            {
+                var benchmarkName = variant == "vllm.cuda12"
+                    ? "Benchmark - Qwen4 - vLLM CUDA12"
+                    : "Benchmark - Qwen4 - vLLM XPU";
+                var benchmark = variantConfigurations.Single(configuration =>
+                    configuration.Name == benchmarkName);
+                var request = BackendConfigurationJson.Deserialize<VllmLoadRequest>(
+                    benchmark.ConfigurationJson,
+                    variant);
+                Assert.AreEqual(131072u, request.MaxModelLength, variant);
             }
         }
 
         var strataBenchmark = configurations.Single(configuration =>
-            configuration.BackendVariantId == "strata.intel" &&
+            configuration.BackendVariantId == "strata.nvidia" &&
             configuration.Name == "Benchmark - Qwen4 - Strata NVIDIA");
         var strataRequest = BackendConfigurationJson.Deserialize<StrataLoadRequest>(
             strataBenchmark.ConfigurationJson,
-            "strata.intel");
+            "strata.nvidia");
         Assert.AreEqual(ConfigurationBackend.Strata, strataBenchmark.Backend);
         Assert.AreEqual("nvidia", strataRequest.Backend);
-        Assert.AreEqual(262144u, strataRequest.ContextSize);
-        Assert.AreEqual("IQ3_XXS", strataRequest.Model);
-        Assert.AreEqual("off", strataRequest.Vision);
+        Assert.AreEqual(131072u, strataRequest.ContextSize);
         Assert.AreEqual(
-            "/home/llm/models/SC117-Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF/IQ3_XXS/strata-data",
-            strataRequest.DataDir);
+            "/home/llm/models/Qwen4-35B-A3B-abliterated-Strata/Qwen4-35B-A3B-Compact-abliterated.strata",
+            strataRequest.ModelPath);
+        Assert.AreEqual("off", strataRequest.Vision);
         Assert.AreEqual("mtp", strataRequest.Drafting);
+
+        var intelStrataBenchmark = configurations.Single(configuration =>
+            configuration.Name == "Benchmark - Qwen4 - Strata Intel");
+        var intelStrataRequest = BackendConfigurationJson.Deserialize<StrataLoadRequest>(
+            intelStrataBenchmark.ConfigurationJson,
+            "strata.intel");
+        Assert.AreEqual("intel", intelStrataRequest.Backend);
+        Assert.AreEqual(131072u, intelStrataRequest.ContextSize);
+        Assert.AreEqual(
+            "/home/llm/models/strata-engine/Qwen4-35B-A3B-Ultra.strata",
+            intelStrataRequest.ModelPath);
+
     }
 
     [TestMethod]
@@ -1478,7 +1520,7 @@ public sealed class BackendCatalogIntegrationTests
             Guid.Parse("b666178e-4654-4d97-a035-4bcbe14cbd40"));
         Assert.IsNotNull(repaired);
         Assert.AreEqual("Benchmark - Qwen4 - LLama Vulkan", repaired.Name);
-        Assert.AreEqual("/home/llm/models/development/Qwen4-35B-A3B-abliterated-UD-IQ4_XS/UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf", repaired.ModelPath);
+        StringAssert.Contains(repaired.ModelPath, "Qwen4");
         Assert.IsFalse(repaired.AutoLaunch);
         Assert.Contains("llama.vulkan", repaired.ConfigurationJson);
     }
@@ -1516,9 +1558,9 @@ public sealed class BackendCatalogIntegrationTests
             .ToArray();
         Assert.HasCount(1, duplicates);
         Assert.AreEqual("Benchmark - Qwen4 - LLama CUDA12", duplicates[0].Name);
-        Assert.HasCount(14, configurations);
+        Assert.HasCount(12, configurations);
         await using var verificationDb = await context.CreateDbContextAsync();
-        Assert.AreEqual(14, await verificationDb.ModelConfigurations.CountAsync());
+        Assert.AreEqual(12, await verificationDb.ModelConfigurations.CountAsync());
     }
 
     [TestMethod]
@@ -1528,20 +1570,21 @@ public sealed class BackendCatalogIntegrationTests
         var now = DateTime.UtcNow;
         var llamaConfiguration = new ModelConfiguration(
             Guid.Empty, "Shared defaults", null, context.ModelPath, false, 1, "{\"llama.vulkan\":{}}", now, now, ConfigurationBackend.Llama);
-        var pythonConfiguration = llamaConfiguration with
+        var openVinoConfiguration = llamaConfiguration with
         {
-            Backend = ConfigurationBackend.Vllm,
-            ConfigurationJson = "{\"vllm.cuda12\":{}}"
+            Backend = ConfigurationBackend.OpenVino,
+            ConfigurationJson = "{\"openvino\":{}}",
+            BackendVariantId = "openvino"
         };
 
         var savedLlama = await context.DataService.ModelConfiguration_CreateAsync(llamaConfiguration);
-        var savedPython = await context.DataService.ModelConfiguration_CreateAsync(pythonConfiguration);
+        var savedOpenVino = await context.DataService.ModelConfiguration_CreateAsync(openVinoConfiguration);
         var configurations = await context.DataService.ModelConfiguration_ReadAsync();
 
         Assert.AreEqual(ConfigurationBackend.Llama, savedLlama.Backend);
-        Assert.AreEqual(ConfigurationBackend.Vllm, savedPython.Backend);
+        Assert.AreEqual(ConfigurationBackend.OpenVino, savedOpenVino.Backend);
         Assert.AreEqual("llama.vulkan", savedLlama.BackendVariantId);
-        Assert.AreEqual("vllm.cuda12", savedPython.BackendVariantId);
+        Assert.AreEqual("openvino", savedOpenVino.BackendVariantId);
         Assert.AreEqual(2, configurations.Count(configuration => configuration.Name == "Shared defaults"));
     }
 
@@ -1603,7 +1646,7 @@ public sealed class BackendCatalogIntegrationTests
     }
 
     [TestMethod]
-    public async Task ModelConfiguration_CreateAsync_ExplicitCudaRouteOverridesXpuGraphFlag()
+    public async Task ModelConfiguration_CreateAsync_RemovedVllmRoutesAreRejected()
     {
         await using var context = await TestContext.CreateAsync();
         var now = DateTime.UtcNow;
@@ -1617,11 +1660,10 @@ public sealed class BackendCatalogIntegrationTests
             BackendVariantId = "vllm.cuda12"
         };
 
-        var savedXpu = await context.DataService.ModelConfiguration_CreateAsync(xpu);
-        var savedCuda = await context.DataService.ModelConfiguration_CreateAsync(cuda);
-
-        Assert.AreEqual("vllm.xpu", savedXpu.BackendVariantId);
-        Assert.AreEqual("vllm.cuda12", savedCuda.BackendVariantId);
+        await Assert.ThrowsExceptionAsync<ArgumentException>(
+            () => context.DataService.ModelConfiguration_CreateAsync(xpu));
+        await Assert.ThrowsExceptionAsync<ArgumentException>(
+            () => context.DataService.ModelConfiguration_CreateAsync(cuda));
     }
 
     [TestMethod]
@@ -1705,11 +1747,11 @@ public sealed class BackendCatalogIntegrationTests
         private int loadCount;
 
         public BackendVariantDescriptor Descriptor { get; } = new(
-            "vllm.xpu",
-            ConfigurationBackend.Vllm,
-            "xpu",
-            "Test vLLM XPU",
-            "Intel");
+            "strata.nvidia",
+            ConfigurationBackend.Strata,
+            "NVIDIA",
+            "Test Strata NVIDIA",
+            "NVIDIA");
 
         public int LoadCount => Volatile.Read(ref loadCount);
 

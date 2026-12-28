@@ -156,6 +156,7 @@ builder.Services.AddSingleton<IModelRuntimeShutdown>(services => services.GetReq
 builder.Services.AddHostedService(services => services.GetRequiredService<ModelRuntime>());
 builder.Services.AddSingleton<IInferenceFailureCoordinator, InferenceFailureCoordinator>();
 builder.Services.Configure<AudioChatOptions>(builder.Configuration.GetSection(AudioChatOptions.SectionName));
+builder.Services.AddScoped<IAudioChatClientService, ServerAudioChatClientService>();
 builder.Services.AddSingleton<IAudioTranscriber>(services =>
     new WhisperCppTranscriber(
         services.GetRequiredService<IOptions<AudioChatOptions>>(),
@@ -166,17 +167,11 @@ builder.Services.AddSingleton<IAudioSpeechSynthesizer>(services =>
         services.GetRequiredService<IOptions<AudioChatOptions>>(),
         services.GetRequiredService<IHostEnvironment>(),
         services.GetRequiredService<ILogger<PiperTtsSynthesizer>>()));
-builder.Services.AddSingleton<IAudioVisemeAnalyzer>(services =>
-    new RhubarbLipSyncVisemeAnalyzer(
-        services.GetRequiredService<IOptions<AudioChatOptions>>(),
-        services.GetRequiredService<IHostEnvironment>(),
-        services.GetRequiredService<ILogger<RhubarbLipSyncVisemeAnalyzer>>()));
 builder.Services.AddSingleton<IAudioChatService>(services =>
     new AudioChatService(
         services.GetRequiredService<IOptions<AudioChatOptions>>(),
         services.GetRequiredService<IAudioTranscriber>(),
         services.GetRequiredService<IAudioSpeechSynthesizer>(),
-        services.GetRequiredService<IAudioVisemeAnalyzer>(),
         services.GetRequiredService<IServiceScopeFactory>(),
         services.GetRequiredService<IHubContext<DataHub>>(),
         services.GetRequiredService<ILogger<AudioChatService>>()));

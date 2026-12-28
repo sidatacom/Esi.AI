@@ -147,11 +147,7 @@ public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDispo
         if (request.Backend != ConfigurationBackend.Vllm)
             throw new ArgumentException("The vLLM request must select the vLLM backend.", nameof(request));
 
-        var variantId = request.EnableXpuGraph ||
-            request.Device.Contains("xpu", StringComparison.OrdinalIgnoreCase) ||
-            request.Devices?.Any(device => device.Contains("xpu", StringComparison.OrdinalIgnoreCase)) == true
-                ? "vllm.xpu"
-                : "vllm.cuda12";
+        var variantId = "vllm.cuda12";
         var runtime = backendRuntimeResolver.Resolve(variantId);
         return LoadBackendAsync(new BackendLoadRequest(
             request.ModelPath,
@@ -313,6 +309,35 @@ public sealed class ModelRuntime : IHostedService, IModelRuntimeShutdown, IDispo
         {
             await backendStartupLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             startupLockHeld = true;
+            var runtime = backendRuntimeResolver.Resolve(backendVariantId);
+            if (runtime.GetStatus().LoadedModels.Any(loaded =>
+                string.Equals(loaded.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(loaded.BackendVariantId, backendVariantId, StringComparison.OrdinalIgnoreCase)))
+            {
+                backendStartupLock.Release();
+                startupLockHeld = false;
+                return;
+            }
+            var waitingForPendingLoad = pendingModels.Values.Any(pending =>
+                string.Equals(pending.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(pending.BackendVariantId, backendVariantId, StringComparison.OrdinalIgnoreCase));
+            if (waitingForPendingLoad)
+            {
+                backendStartupLock.Release();
+                startupLockHeld = false;
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    if (!pendingModels.Values.Any(pending =>
+                        string.Equals(pending.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(pending.BackendVariantId, backendVariantId, StringComparison.OrdinalIgnoreCase)))
+                        break;
+                    await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+                }
+                if (runtime.GetStatus().LoadedModels.Any(loaded =>
+                    string.Equals(loaded.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(loaded.BackendVariantId, backendVariantId, StringComparison.OrdinalIgnoreCase)))
+                    return;
+            }
             pendingModels[key] = new PendingModel(modelPath, backend, runtimeName, backendVariantId);
             pendingRegistered = true;
             lifecycleCoordinator.Begin(modelPath, backend, runtimeName);

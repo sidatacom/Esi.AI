@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 
 namespace Esi.AI.Studio.Client.Services;
 
-public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IModelDownloadEvents, IModelRuntimeEvents, IBackendRequirementEvents, IApplicationSettingsEvents, IProviderTraceEvents, IInferenceLogEvents, IVulkanLogEvents, ITrainingRunEvents, IBenchmarkRunEvents, IAsyncDisposable
+public sealed class SignalRDataService : IDataService, IAudioChatClientService, ICopilotSessionEvents, IModelDownloadEvents, IModelRuntimeEvents, IBackendRequirementEvents, IApplicationSettingsEvents, IProviderTraceEvents, IInferenceLogEvents, IVulkanLogEvents, ITrainingRunEvents, IBenchmarkRunEvents, IAsyncDisposable
 {
     private readonly HubConnection connection;
     private readonly IClientStateStore stateStore;
@@ -45,6 +45,15 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
     public event Func<CopilotSessionStatus, Task>? CopilotSession_Update;
     public event Func<CopilotSessionStatus, Task>? CopilotSession_Delete;
     public event Func<CopilotSessionStreamUpdate, Task>? CopilotSession_Stream;
+    public event Func<AudioChatStateUpdate, Task>? AudioChat_State;
+    public event Func<AudioChatTranscriptUpdate, Task>? AudioChat_Transcript;
+    public event Func<AudioChatLanguageChanged, Task>? AudioChat_LanguageChanged;
+    public event Func<AudioChatTextUpdate, Task>? AudioChat_Text;
+    public event Func<AudioChatAudioChunk, Task>? AudioChat_AudioChunk;
+    public event Func<AudioChatPlaybackReady, Task>? AudioChat_PlaybackReady;
+    public event Func<AudioChatTurnCompleted, Task>? AudioChat_TurnCompleted;
+    public event Func<AudioChatTurnCancelled, Task>? AudioChat_TurnCancelled;
+    public event Func<AudioChatError, Task>? AudioChat_Error;
 
     public SignalRDataService(
         NavigationManager navigationManager,
@@ -270,6 +279,117 @@ public sealed class SignalRDataService : IDataService, ICopilotSessionEvents, IM
             if (handler is not null)
                 await handler(log);
         });
+        connection.On<AudioChatStateUpdate>("AudioChat_State", async update =>
+        {
+            var handler = AudioChat_State;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatTranscriptUpdate>("AudioChat_Transcript", async update =>
+        {
+            var handler = AudioChat_Transcript;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatLanguageChanged>("AudioChat_LanguageChanged", async update =>
+        {
+            var handler = AudioChat_LanguageChanged;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatTextUpdate>("AudioChat_Text", async update =>
+        {
+            var handler = AudioChat_Text;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatAudioChunk>("AudioChat_AudioChunk", async update =>
+        {
+            var handler = AudioChat_AudioChunk;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatPlaybackReady>("AudioChat_PlaybackReady", async update =>
+        {
+            var handler = AudioChat_PlaybackReady;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatTurnCompleted>("AudioChat_TurnCompleted", async update =>
+        {
+            var handler = AudioChat_TurnCompleted;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatTurnCancelled>("AudioChat_TurnCancelled", async update =>
+        {
+            var handler = AudioChat_TurnCancelled;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatError>("AudioChat_Error", async update =>
+        {
+            var handler = AudioChat_Error;
+            if (handler is not null)
+                await handler(update);
+        });
+    }
+
+    public async Task<AudioChatRuntimeReadiness> AudioChat_ReadinessAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureConnectedAsync(cancellationToken);
+        return await connection.InvokeAsync<AudioChatRuntimeReadiness>(
+            "AudioChat_Readiness",
+            cancellationToken);
+    }
+
+    public async Task<AudioChatSessionInfo> AudioChat_StartAsync(
+        AudioChatStartRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await EnsureConnectedAsync(cancellationToken);
+        return await connection.InvokeAsync<AudioChatSessionInfo>(
+            "AudioChat_Start",
+            request,
+            cancellationToken);
+    }
+
+    public async Task<AudioChatChunkReceipt> AudioChat_AudioChunkAsync(
+        AudioChatAudioChunkRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await EnsureConnectedAsync(cancellationToken);
+        return await connection.InvokeAsync<AudioChatChunkReceipt>(
+            "AudioChat_AudioChunk",
+            request,
+            cancellationToken);
+    }
+
+    public async Task<bool> AudioChat_PlaybackCompletedAsync(
+        Guid sessionId,
+        Guid turnId,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureConnectedAsync(cancellationToken);
+        return await connection.InvokeAsync<bool>(
+            "AudioChat_PlaybackCompleted",
+            sessionId,
+            turnId,
+            cancellationToken);
+    }
+
+    public async Task AudioChat_StopAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureConnectedAsync(cancellationToken);
+        await connection.InvokeAsync(
+            "AudioChat_Stop",
+            sessionId,
+            cancellationToken);
     }
 
     public async Task<IReadOnlyList<ModelSettings>> ModelSettings_ReadAsync(CancellationToken cancellationToken = default)

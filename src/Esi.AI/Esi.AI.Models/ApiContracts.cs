@@ -15,7 +15,11 @@ public enum ConfigurationBackend
     /// <summary>Legacy persisted value; EsiLLM is no longer provided as a backend runtime.</summary>
     EsiLlm = 5,
     /// <summary>Strata inference runtime using its Intel SYCL or NVIDIA CUDA container.</summary>
-    Strata = 6
+    Strata = 6,
+    /// <summary>Intel Arc Inference Server for Intel Arc Pro B-series containers.</summary>
+    Iais = 7,
+    /// <summary>B-Line C++20/SYCL/XMX inference server for Intel Arc B-series containers.</summary>
+    Bline = 8
 }
 
 public sealed record BackendModel(
@@ -476,7 +480,8 @@ public sealed record ChatExchangeRequest(
     string? Backend = null,
     IReadOnlyList<ChatImage>? Images = null,
     IReadOnlyList<ChatMessageContentPart>? ContentParts = null,
-    string? BackendVariantId = null);
+    string? BackendVariantId = null,
+    string? ResponseLocale = null);
 
 public sealed record ChatSummary(Guid Id, string Title, DateTime UpdatedAtUtc, int MessageCount);
 
@@ -638,6 +643,32 @@ public sealed record StrataLoadRequest(
     bool TuneAllowSmall = false,
     bool Retune = false,
     IReadOnlyList<string>? SetValues = null,
+    TimeSpan? StartupTimeout = null);
+
+/// <summary>Stores the snapshot and request settings for the Intel Arc Inference Server.</summary>
+public sealed record IaisLoadRequest(
+    string ModelPath,
+    ConfigurationBackend Backend = ConfigurationBackend.Iais,
+    uint MaxModelLength = 131072,
+    int ParallelRequests = 1,
+    string SpeculativeDecoding = "auto",
+    string? DraftModel = null,
+    bool PrefixSplitLast = true,
+    TimeSpan? StartupTimeout = null);
+
+/// <summary>Stores model and speculative settings for the B-Line Intel Docker runtime.</summary>
+public sealed record BlineLoadRequest(
+    string ModelPath,
+    ConfigurationBackend Backend = ConfigurationBackend.Bline,
+    uint MaxModelLength = 131072,
+    int TensorParallelSize = 1,
+    int Slots = 4,
+    string KvCacheType = "int4",
+    bool EnableDflash = false,
+    string? DraftModelPath = null,
+    bool CopyLookup = false,
+    bool VisionEnabled = false,
+    string? VisionModelPath = null,
     TimeSpan? StartupTimeout = null);
 
 /// <summary>Stores engine options and optional token budgets for the vLLM Docker runtime.</summary>

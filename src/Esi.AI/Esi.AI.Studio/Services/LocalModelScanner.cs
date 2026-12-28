@@ -38,11 +38,15 @@ public sealed class LocalModelScanner : ILocalModelScanner
             cancellationToken.ThrowIfCancellationRequested();
             if (!Directory.Exists(directory))
                 continue;
+            if (ContainsVllmPathSegment(directory))
+                continue;
 
             var splitGgufGroups = new Dictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in Directory.EnumerateFiles(directory, "*.gguf", SearchOption.AllDirectories))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (ContainsVllmPathSegment(path))
+                    continue;
                 var file = new FileInfo(path);
                 if (file.Name.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase)
                     || file.Name.Contains("-PLE-", StringComparison.OrdinalIgnoreCase)
@@ -123,6 +127,8 @@ public sealed class LocalModelScanner : ILocalModelScanner
             foreach (var path in Directory.EnumerateFiles(directory, "*.strata", SearchOption.AllDirectories))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (ContainsVllmPathSegment(path))
+                    continue;
                 var file = new FileInfo(path);
                 if (!referencedFiles.Contains(file.FullName))
                     models.TryAdd(file.FullName, new LocalModelInfo(
@@ -177,6 +183,10 @@ public sealed class LocalModelScanner : ILocalModelScanner
             .ToArray();
     }
 
+    private static bool ContainsVllmPathSegment(string path) =>
+        path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment => string.Equals(segment, "vllm", StringComparison.OrdinalIgnoreCase));
+
     private static bool IsUsableGgufFile(FileInfo file)
     {
         if (file.LinkTarget is null)
@@ -218,6 +228,8 @@ public sealed class LocalModelScanner : ILocalModelScanner
         foreach (var marker in markers)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (ContainsVllmPathSegment(marker))
+                continue;
             var modelDirectory = Path.GetDirectoryName(marker)!;
             var files = EnumerateUsableModelFiles(modelDirectory);
             var lastWriteTime = files.Length == 0
@@ -242,6 +254,8 @@ public sealed class LocalModelScanner : ILocalModelScanner
         foreach (var configurationPath in Directory.EnumerateFiles(directory, "config.json", SearchOption.AllDirectories))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (ContainsVllmPathSegment(configurationPath))
+                continue;
             var modelDirectory = Path.GetDirectoryName(configurationPath)!;
             if (!Directory.EnumerateFiles(modelDirectory, "*.safetensors", SearchOption.AllDirectories).Any())
                 continue;

@@ -4,6 +4,8 @@ using Elsa.Studio.Workflows.Designer.Extensions;
 using Esi.AI.Workflow;
 using Esi.AI.Studio.Contracts;
 using Esi.AI.Studio.Client.Services;
+using Esi.AI.Module.Avatar;
+using Microsoft.Extensions.Localization;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.RegisterCustomElsaStudioElements();
@@ -20,6 +22,8 @@ builder.Services.AddEsiAiWorkflowDesigner();
 builder.Services.AddScoped<IClientStateStore, ClientStateStore>();
 builder.Services.AddScoped<SignalRDataService>();
 builder.Services.AddScoped<IDataService>(services => services.GetRequiredService<SignalRDataService>());
+builder.Services.AddScoped<IAudioChatClientService>(services => services.GetRequiredService<SignalRDataService>());
+builder.Services.AddSingleton<IStringLocalizer<AvatarResources>, AvatarStringLocalizer>();
 builder.Services.AddScoped<IModelDownloadEvents>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IModelRuntimeEvents>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IBackendRequirementEvents>(services => services.GetRequiredService<SignalRDataService>());

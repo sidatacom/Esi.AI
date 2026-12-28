@@ -6,8 +6,16 @@
 # Node.js dependencies
 **/node_modules/
 
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
 # .NET local tool and SDK state
 .dotnet/
+.local-nuget/
 *.nupkg
 packages/
 

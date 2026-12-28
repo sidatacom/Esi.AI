@@ -23,8 +23,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Microsoft.FluentUI.AspNetCo
 EndProject
 Project("{54A90642-561A-4BB1-A94E-469ADEE60C69}") = "Microsoft.FluentUI.AspNetCore.Components.Charts.Scripts", "..\..\origins\sidatacom\fluentui-blazor\src\Charts.Scripts\Microsoft.FluentUI.AspNetCore.Components.Charts.Scripts.esproj", "{5F277614-EB6D-4B2B-8F5A-80710AF32E92}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Esi.AI.Backend.Abstractions", "Esi.AI.Backend.Abstractions\Esi.AI.Backend.Abstractions.csproj", "{6327B3DC-27FF-4634-895A-B715B6B2FBFF}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Esi.AI.Backend.Worker", "Esi.AI.Backend.Worker\Esi.AI.Backend.Worker.csproj", "{A4B9CF0E-027F-4E4B-955F-6F21EF6EDB6C}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OptimaJet.Workflow.SQLite", "..\..\origins\sidatacom\WorkflowEngine.NET\Providers\OptimaJet.Workflow.SQLite\Source\OptimaJet.Workflow.SQLite.csproj", "{43645BE3-E425-4B40-9513-ACD65A2A5651}"
@@ -161,18 +159,6 @@ Global
 		{5F277614-EB6D-4B2B-8F5A-80710AF32E92}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5F277614-EB6D-4B2B-8F5A-80710AF32E92}.Release|x64.ActiveCfg = Release|Any CPU
 		{5F277614-EB6D-4B2B-8F5A-80710AF32E92}.Release|x86.ActiveCfg = Release|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Debug|x64.Build.0 = Debug|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Debug|x86.Build.0 = Debug|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Release|Any CPU.Build.0 = Release|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Release|x64.ActiveCfg = Release|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Release|x64.Build.0 = Release|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Release|x86.ActiveCfg = Release|Any CPU
-		{6327B3DC-27FF-4634-895A-B715B6B2FBFF}.Release|x86.Build.0 = Release|Any CPU
 		{A4B9CF0E-027F-4E4B-955F-6F21EF6EDB6C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{A4B9CF0E-027F-4E4B-955F-6F21EF6EDB6C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A4B9CF0E-027F-4E4B-955F-6F21EF6EDB6C}.Debug|x64.ActiveCfg = Debug|Any CPU

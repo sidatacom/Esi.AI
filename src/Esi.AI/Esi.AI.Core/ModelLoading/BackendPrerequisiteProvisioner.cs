@@ -16,7 +16,9 @@ public sealed class BackendPrerequisiteProvisioner
         if (backend is not (ConfigurationBackend.Llama or
             ConfigurationBackend.OpenVino or
             ConfigurationBackend.Vllm or
-            ConfigurationBackend.Strata))
+            ConfigurationBackend.Strata or
+            ConfigurationBackend.Iais or
+            ConfigurationBackend.Bline))
         {
             throw new ArgumentOutOfRangeException(nameof(backend), backend, "The backend does not use a container runtime.");
         }
@@ -62,6 +64,8 @@ public sealed class BackendPrerequisiteProvisioner
             ConfigurationBackend.OpenVino => "OpenVINO GenAI",
             ConfigurationBackend.Vllm => "vLLM",
             ConfigurationBackend.Strata => "Strata",
+            ConfigurationBackend.Iais => "Intel Arc Inference Server",
+            ConfigurationBackend.Bline => "B-Line",
             _ => "llama.cpp"
         };
         var checks = new List<BackendPrerequisiteCheck>();
@@ -92,7 +96,10 @@ public sealed class BackendPrerequisiteProvisioner
         var route = devices?
             .Select(device => device.Split(':', 2)[0].Trim().ToLowerInvariant())
             .FirstOrDefault();
-        if (backend == ConfigurationBackend.OpenVino || route is "xpu" or "sycl" or "vulkan" or "npu")
+        if (backend == ConfigurationBackend.OpenVino ||
+            backend == ConfigurationBackend.Iais ||
+            backend == ConfigurationBackend.Bline ||
+            route is "xpu" or "sycl" or "vulkan" or "npu")
         {
             var isNpu = route == "npu";
             var devicePath = isNpu ? "/dev/accel" : "/dev/dri";

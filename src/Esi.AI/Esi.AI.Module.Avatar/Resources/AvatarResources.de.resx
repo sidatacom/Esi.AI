@@ -25,7 +25,7 @@
   <data name="Avatar_Error_NotConfigured" xml:space="preserve"><value>Der Rezeptionsdienst ist nicht konfiguriert. Bitte wenden Sie sich an einen Mitarbeitenden.</value></data>
   <data name="Avatar_Error_Service" xml:space="preserve"><value>Der Rezeptionsdienst ist derzeit nicht erreichbar. Bitte wenden Sie sich an einen Mitarbeitenden.</value></data>
   <data name="Avatar_Error_Response" xml:space="preserve"><value>Der Rezeptionsdienst hat eine ungültige Antwort geliefert. Bitte wenden Sie sich an einen Mitarbeitenden.</value></data>
-  <data name="Avatar_Error_Speech" xml:space="preserve"><value>Die Sprachausgabe ist in diesem Browser nicht verfügbar.</value></data>
+  <data name="Avatar_Error_Speech" xml:space="preserve"><value>Die Mikrofonaufnahme konnte nicht gestartet werden. Prüfen Sie die Browserberechtigung und das angeschlossene Audiogerät.</value></data>
   <data name="Avatar_Model_Not_Configured" xml:space="preserve"><value>Setzen Sie Avatar:ModelUrl auf ein lokal bereitgestelltes, lizenziertes GLB-Avatar-Modell.</value></data>
   <data name="Avatar_Model_Load_Failed" xml:space="preserve"><value>Der 3D-Avatar konnte nicht geladen werden. Prüfen Sie den lokalen GLB-Pfad und die WebGL-Unterstützung des Browsers.</value></data>
   <data name="Avatar_Model_No_Mouth" xml:space="preserve"><value>Das Modell wurde geladen, enthält aber kein jawOpen-Gesichts-Morph. Der Mund wird nicht animiert.</value></data>

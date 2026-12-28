@@ -11,20 +11,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Esi.AI.Backend.Abstractions/Esi.AI.Backend.Abstractions.csproj" />
     <ProjectReference Include="../Esi.AI.Models/Esi.AI.Models.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../Esi.AI.Backend.Strata/*.cs" Link="Strata/%(Filename)%(Extension)" />
-    <Compile Include="../Esi.AI.Backend.Vllm.Cuda12/*.cs" Link="Vllm/Cuda12/%(Filename)%(Extension)" />
-    <Compile Include="../Esi.AI.Backend.Vllm.Xpu/*.cs" Link="Vllm/Xpu/%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Esi.AI.Backend.Llama.Cuda12.Tests" />
     <InternalsVisibleTo Include="Esi.AI.Backend.Llama.Sycl.Tests" />
     <InternalsVisibleTo Include="Esi.AI.Backend.Llama.Vulkan.Tests" />
     <InternalsVisibleTo Include="Esi.AI.Backend.OpenVino.Tests" />
-    <InternalsVisibleTo Include="Esi.AI.Backend.Vllm.Cuda12.Tests" />
-    <InternalsVisibleTo Include="Esi.AI.Backend.Vllm.Xpu.Tests" />
     <InternalsVisibleTo Include="Esi.AI.Studio.Tests" />
   </ItemGroup>
 

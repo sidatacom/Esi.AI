@@ -145,6 +145,7 @@
 }
 
 .studio-brand {
+    flex: 0 0 auto;
     padding: 1.55rem 1.25rem 1.35rem;
     border-bottom: 1px solid rgba(255, 255, 255, .12);
 }
@@ -173,7 +174,16 @@
 .studio-brand strong { font-size: 1rem; letter-spacing: .02em; }
 .studio-brand small { margin-top: .15rem; color: #a8c4c2; font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; }
 
-.studio-navigation { padding: 1rem .75rem; }
+.navmenu-root {
+    min-height: 0;
+}
+
+.studio-navigation {
+    min-height: 0;
+    padding: 1rem .75rem;
+    scrollbar-color: rgba(255, 255, 255, .28) transparent;
+    scrollbar-width: thin;
+}
 .studio-navigation nav { display: grid; gap: .18rem; }
 .studio-navigation nav ::deep a {
     display: block;
@@ -223,3 +233,21 @@
 .studio-logout-form { margin: .65rem 0 0; padding: .65rem .8rem 0; border-top: 1px solid rgba(255, 255, 255, .12); }
 .studio-logout-form button { width: 100%; padding: .55rem 0; border: 0; background: transparent; color: #b9d0ce; cursor: pointer; text-align: left; font: inherit; font-size: .87rem; }
 .studio-logout-form button:hover { color: #ffffff; }
+
+@media (min-width: 641px) {
+    .navmenu-root {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+    }
+
+    .studio-navigation {
+        flex: 1 1 auto;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    }
+}

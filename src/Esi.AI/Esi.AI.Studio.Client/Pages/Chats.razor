@@ -44,9 +44,12 @@
                             {
                                 <div class="generation-stats">
                                     @message.TokenCount tokens · @FormatDecodeRate(message) decode tok/s
-                                    @if (message.TokensPerSecond is not null)
+                                    @{
+                                        var measuredRate = FormatDecodeRate(message);
+                                    }
+                                    @if (measuredRate != "-")
                                     {
-                                        <span>Total @message.TokensPerSecond.Value.ToString("F1") tok/s</span>
+                                        <span>Total @measuredRate tok/s</span>
                                     }
                                     @if (message.TimeToFirstTokenMs is not null)
                                     {
@@ -128,7 +131,9 @@
         if (message.TokenCount is int tokenCount && message.DecodeDurationMs is > 0)
             return (tokenCount / (message.DecodeDurationMs.Value / 1000d)).ToString("F1");
 
-        return message.TokensPerSecond?.ToString("F1") ?? "-";
+        return message.TokensPerSecond is double rate && rate > 0
+            ? rate.ToString("F1")
+            : "-";
     }
     private const long MaxImageBytes = 4 * 1024 * 1024;
     private ChatPageState pageState = new();
@@ -212,6 +217,33 @@
     private static string GetModelKey(LoadedModelStatus model) => $"{model.Backend}|{model.BackendVariantId}|{model.ModelPath}";
     private static string GetModelBackendName(LoadedModelStatus model) =>
         string.IsNullOrWhiteSpace(model.BackendVariantId) ? model.Backend.ToString() : model.BackendVariantId;
+    private static string GetChatBackendName(ConfigurationBackend? backend, string? variantId, string? runtime)
+    {
+        if (!string.IsNullOrWhiteSpace(variantId))
+        {
+            return variantId.ToLowerInvariant() switch
+            {
+                "llama.vulkan" => "Vulkan",
+                "llama.cuda12" => "CUDA",
+                "llama.sycl" => "SYCL",
+                "openvino" => "OpenVINO",
+                "strata.intel" or "strata.nvidia" => "Strata",
+                "iais" => "Intel Arc Inference Server",
+                "bline" => "B-Line",
+                _ => runtime ?? backend?.ToString() ?? "Unknown"
+            };
+        }
+
+        return backend switch
+        {
+            ConfigurationBackend.OpenVino => "OpenVINO",
+            ConfigurationBackend.Strata => "Strata",
+            ConfigurationBackend.Iais => "Intel Arc Inference Server",
+            ConfigurationBackend.Bline => "B-Line",
+            ConfigurationBackend.Vllm => "vLLM",
+            _ => runtime ?? backend?.ToString() ?? "Unknown"
+        };
+    }
     private static MessageContent ParseMessageContent(PersistedChatMessage message)
     {
         if (message.Role != "assistant")
@@ -311,7 +343,7 @@
         try
         {
             var chatId = currentChat.Id;
-            var backend = selectedBackend == ConfigurationBackend.OpenVino ? "OpenVINO" : selectedRuntime;
+            var backend = GetChatBackendName(selectedBackend, selectedBackendVariantId, selectedRuntime);
             await foreach (var update in DataService.Chat_UpdateStreamAsync(chatId, new ChatExchangeRequest(content, selectedModelPath, backend, image is null ? null : [image], contentParts, selectedBackendVariantId)))
             {
                 if (update.IsCompleted && update.Chat is not null)

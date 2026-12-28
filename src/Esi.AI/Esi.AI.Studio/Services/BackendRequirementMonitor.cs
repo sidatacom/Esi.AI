@@ -15,10 +15,10 @@ public sealed class BackendRequirementMonitor : BackgroundService, IBackendRequi
         new("llama.cuda12", ConfigurationBackend.Llama, "NVIDIA / CUDA", ["cuda:0"]),
         new("llama.sycl", ConfigurationBackend.Llama, "Intel / XPU", ["sycl:0"]),
         new("openvino", ConfigurationBackend.OpenVino, "Intel / XPU", []),
-        new("vllm.cuda12", ConfigurationBackend.Vllm, "NVIDIA / CUDA", ["cuda:0"]),
-        new("vllm.xpu", ConfigurationBackend.Vllm, "Intel / XPU", ["xpu:0"]),
+        new("iais", ConfigurationBackend.Iais, "Intel / Arc", ["xpu:0", "sycl:0"]),
+        new("bline", ConfigurationBackend.Bline, "Intel / Arc", ["xpu:0", "sycl:0"]),
         new("strata.intel", ConfigurationBackend.Strata, "Intel / XPU", ["xpu:0", "sycl:0"]),
-        new("strata.intel", ConfigurationBackend.Strata, "NVIDIA / CUDA", ["cuda:0"])
+        new("strata.nvidia", ConfigurationBackend.Strata, "NVIDIA / CUDA", ["cuda:0"])
     ];
 
     private static readonly string[] BackendIds = Routes

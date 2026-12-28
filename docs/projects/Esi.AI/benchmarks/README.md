@@ -1,168 +1,111 @@
-# Qwen benchmark overview
+# Esi.AI Docker benchmark matrix
 
-## Model selection policy
+This is the current Docker-only benchmark matrix.
 
-Benchmarks must follow the tiered model policy in
-[Backend model policy](../models/reference-models.md):
+## Reference context suite
 
-1. use one small, pinned reference set for backend smoke tests;
-2. compare backends with one pinned Qwen4 benchmark family and comparable
-   artifacts;
-3. after quality and speed select a winning backend, validate an uncensored
-   model for that backend only.
+Every backend/card comparison uses the same four prompt templates:
 
-An older result remains historical evidence and is not a backend winner if it
-uses a different checkpoint, revision, quantization, prompt set, or hardware
-state.
+| Template | Synthetic repeat target | Minimum prompt size |
+| --- | ---: | ---: |
+| 32k | 32768 | 32000 |
+| 64k | 65536 | 64000 |
+| 128k | 127850 | 128000 |
+| 256k | 262144 | 256000 |
 
-The intended comparable Qwen4 benchmark family is Qwen4-35B-A3B. The selected
-base revision and all backend-specific conversions must be fixed before the
-first run. Quality is a gate: a backend that is faster but produces worse or
-invalid answers does not win.
+The 256k template is valid only when the backend reports and serves that context.
+LLama Vulkan is tracked as a separate backend/reference case, not as a member
+of the Intel or NVIDIA card matrix.
 
-## Qwen4 backend benchmark — 2026-12-22
+| Backend variant | Docker runtime | 128k model candidate | Readiness | Performance |
+| --- | --- | --- | --- | --- |
+| LLama Vulkan | `llama.cpp server-vulkan` | uncensored AD-IQ2_XXS GGUF split or base Qwen4 GGUF | Passed for base/candidate | 7.74/7.95 tok/s prefill/decode in the 32k base probe |
+| LLama CUDA | `llama.cpp server-cuda` | uncensored AD-IQ2_XXS GGUF split or base Qwen4 GGUF | 128k CPU-offload passed; GPU 20-layer route exhausted 12 GB VRAM | 18.10/6.60 tok/s base; 14.39/6.67 tok/s uncensored |
+| LLama SYCL | `llama.cpp server-intel` | Unsloth `Qwen4-35B-A3B-UD-Q4_K_XL` split GGUF | 503 after 180 seconds; marked hung | N/A |
+| Strata NVIDIA | `strata:0.2.38-cuda12` | Compact pack 11.49 GB or Muse-Glimmer-1.5-30B | Live benchmark pending | N/A |
+| Strata Intel | `strata:0.2.38-sycl` | Ultra pack 28.08 GB or Muse-Glimmer-1.5-30B | Engine-card mismatch fixed in runtime; live benchmark pending | N/A |
+| Intel Arc inference server (`iais`) | `urakozz/intel-arc-inference-server:1.13.0` | `urakozz/Qwen4-35B-A3B-W4A16-g64-AutoRound-GPTQ` + DFlash 2 | Passed on one Arc Pro B70, 131072 context, `/health` and `/v1/models` 200 | 47.84 prompt tok/s, 68.05 decode tok/s |
+| B-Line (`bline`) | local build `esi-ai/bline:v1.5.1-local` | Muse-Glimmer-1.5-30B B-Line W4-g32 + DBlaze-P7 | Source build attempted; image was not produced | N/A until a live 128k run is recorded |
 
-The completed runs used the same prompt, request settings, and Intel Arc Pro
-B70. The locally available backend-specific artifacts are both derived from
-the selected Qwen4 base family, but use different quantization formats:
+## Live card matrix
 
-- Model:
-  `Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf`
-- Split set:
-  `/mnt/synology-backup/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`
-  and `Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf`
-- Context: 32,768 tokens
-- OpenVINO model:
-  `Qwen4-35B-A3B-int4-ov`
-- Request: one warm-up plus five measurements and 128 completion tokens;
-  temperature `0`, seed `42`, streaming enabled. The stored prompt measured
-  571 tokens with the LLama tokenizers and 570 with OpenVINO.
-- Docker engines: llama.cpp Intel SYCL, llama.cpp Vulkan, and OpenVINO Model
-  Server weekly pinned by digest
+Values are engine-reported prefill/decode measurements unless explicitly marked
+as client measurements. A blank 256k entry means the backend/container did not
+advertise or complete a 256k context.
 
-| Backend | Client decode median | Measured TTFT range | Result |
-| --- | ---: | ---: | --- |
-| LLama SYCL 16 | 26.91 tok/s | 388.00-428.10 ms | repeated on complete UD-IQ4_XS split set |
-| OpenVINO GenAI GPU | 36.89 tok/s | 439.30-471.60 ms | 37.18 tok/s server median; repeated complete check |
-| LLama Vulkan | 20.29 tok/s | 665.60-728.50 ms | repeated on complete UD-IQ4_XS split set |
-| XeServe XPU native XeBit4.9 | 30.10 tok/s | 214.00-298.00 ms | native Docker chat and benchmark; PLE table loaded |
+### Intel B70
 
-All repeated runs completed six of six samples, reached the 128-token
-completion limit, and passed the 32k input-fit check. OpenVINO is the fastest
-completed Qwen4 route in this matrix, while LLama SYCL and Vulkan remain
-Docker-backed comparison routes. All repeated results use the final split-set
-and configuration structure. Artifact conversion and quality comparison must
-still be standardized before this becomes a production winner.
+| Backend | Model | 32k prefill / decode | 64k prefill / decode | 128k prefill / decode | 256k |
+| --- | --- | ---: | ---: | ---: | --- |
+| IAIS | Qwen4 W4A16 + DFlash 2 | 7961 / 30.0 tok/s | 8873 / 78.8 tok/s | 7828 / 62.7 tok/s | N/A, advertised 131072 |
+| LLama SYCL | uncensored AD-IQ2_XXS split | 443.46 / 10.37 tok/s | 1406.43 / 41.14 tok/s | 927.24 / 28.10 tok/s | N/A, container set 131072 |
+| Strata Intel | Qwen4 UD-IQ4_XS split GGUF | 1571.2 prompt / 56.2 decode (32k); client 110.27 | 2962.7 prompt / 105.8 decode (64k); client 108.06 | 2650.8 prompt / 103.7 decode (128k); client 105.84 | N/A, model served 131072 |
+| LLama SYCL | Muse-Glimmer-1.5-30B IQ2_XS GGUF | 236.75 / 21.40 tok/s (32k) | N/A, 64k request incomplete | N/A, 128k request incomplete | N/A |
+| LLama SYCL | Muse-Glimmer-1.5-30B IQ2_XS GGUF, SSD copy | N/A, readiness tolerance exceeded while model loading | N/A | N/A | N/A |
+| B-Line | Muse-Glimmer-1.5-30B | N/A, source build was not completed | N/A | N/A | N/A |
 
-The OpenVINO run also validates the complete Studio Docker path: Qwen4 emitted
-reasoning-only deltas, the shared SSE adapter preserved them, the benchmark
-received the final usage chunk, and the browser Chat showed non-zero token
-rate and timing metrics. The OpenVINO adapter treats the Studio `none` sentinel
-as omission of `reasoning_effort`, avoiding incompatible engine-specific value
-validation.
+Strata Intel `0.2.38-sycl` previously rejected mixed NVIDIA/Intel hosts due to
+auto-detection. The runtime now rewrites engine inspection to
+`strata components engine --backend sycl --output json`.
 
-The uncensored deployment tier remains closed. A backend can become the final
-winner only after every intended backend has a compatible equivalent artifact
-and passes the same quality and speed suite. Existing Qwen4 uncensored artifacts
-must not be selected merely because they are already available for one runtime.
+B-Line `v1.5.1` is not pulled from GHCR by the runtime. A local source build
+was attempted, but no local image was produced, so B-Line is not counted as a
+live result.
 
-### Docker backend audit — 2026-12-22
+### NVIDIA RTX 4070
 
-| Backend | Docker result | Evidence |
+| Backend | Model | 32k prefill / decode | 64k prefill / decode | 128k prefill / decode | 256k |
+| --- | --- | ---: | ---: | ---: | --- |
+| LLama CUDA | uncensored AD-IQ2_XXS split, 20 GPU layers | 480.61 / 19.07 tok/s | 449.48 / 18.09 tok/s | 394.23 / 16.57 tok/s | N/A, container set 131072 |
+| LLama CUDA | UD-IQ4_XS split, 32k temp probe | N/A, no CUDA route detected and no container started | N/A | N/A | N/A |
+| LLama CUDA | Muse-Glimmer-1.5-30B IQ2_XS GGUF, SSD copy | N/A, container health remained starting and shared watchdog recovered it | N/A | N/A | N/A |
+| Strata NVIDIA | Qwen4 Compact .strata + PLE | 4608.8 / 53.5 tok/s | 4194.8 / 73.2 tok/s | 4009.7 / 78.9 tok/s | N/A, engine reported 131072 |
+| LLama CUDA | Muse-Glimmer-1.5-30B IQ2_XS GGUF, SSD copy 32k probe | N/A, container health remained starting and watchdog recovered it | N/A | N/A | N/A |
+| Strata NVIDIA | Muse-Glimmer Compact .strata 32k probe | N/A, no CUDA device route in final live session; no container started | N/A | N/A | N/A |
+
+## 2026-12-24 live follow-up
+
+| Backend/card | Model | Result |
 | --- | --- | --- |
-| LLama.cpp SYCL | Working | Split GGUF chat and 26.91 tok/s short benchmark |
-| LLama.cpp Vulkan | Working | Split GGUF chat and 20.29 tok/s short benchmark |
-| OpenVINO GPU | Working | Docker chat and 36.89 tok/s short benchmark |
-| XeServe Intel XPU | Working | Native XeBit4.9 Docker chat and 30.10 tok/s short benchmark |
-| vLLM CUDA 12 | Working | NVIDIA Docker chat passed with Qwen2.5 reference; scheduler limit corrected |
-| LLama.cpp CUDA | Working | NVIDIA Docker chat passed with 20 GPU layers and CPU offload |
-| vLLM Intel XPU | Working via XeServe | Native XeServe is used for XeBit4.9; public vLLM-XPU Qwen4-MoE image alone remains an upstream limitation |
-| Strata Intel | Host blocked | Host is NVIDIA-only; Strata Intel files are prepared but the host card is unsupported for this Intel image |
-| Strata NVIDIA | VRAM/model block | NVIDIA engine starts, but the 12 GB NVIDIA GPU cannot load the prepared 24+ GB model cleanly |
+| LLama SYCL / Intel B70 | Muse-Glimmer-1.5-30B IQ2_XS GGUF, local SSD 32k probe | Blocked: OpenAI readiness tolerance exceeded after the model load thread reached initialization |
+| LLama CUDA / NVIDIA RTX 4070 | Muse-Glimmer-1.5-30B IQ2_XS GGUF, local SSD 32k probe | Blocked: container remained `health=starting`; shared watchdog recovered it and NVIDIA memory returned to 39 MiB |
+| LLama CUDA / NVIDIA RTX 4070 | Qwen4 UD-IQ4_XS split, local SSD 32k probe | Blocked: final device route count was zero; load remained disabled and no container started |
+| Strata NVIDIA / NVIDIA RTX 4070 | Qwen4 Compact `.strata`, local SSD 32k probe | Blocked: no CUDA route in the final live UI session; no container started |
+| IAIS / Intel Arc B70 | Qwen4 W4A16 snapshot | Blocked: no IAIS/B70 device route was available and load remained disabled |
+| B-Line / Intel Arc B70 | Muse-Glimmer-1.5-30B B-Line pack | Blocked: GHCR manifest `ghcr.io/nxtlvlyt/b-line:v1.5.1` returned anonymous `denied`; no local image |
+| Strata NVIDIA | Muse-Glimmer Compact .strata 32k temp probe | N/A, no CUDA device routing and no container started | N/A | N/A | N/A |
 
-The NVIDIA runtime is now installed and Docker has confirmed GPU access with
-`nvidia-smi`. CUDA LLama, vLLM CUDA, and NVIDIA Container Toolkit are therefore
-no longer blocked. The reference NVIDIA setup can be repeated with:
+Strata NVIDIA `0.2.38-cuda12` used the RTX 4070 with 11.362 GiB reported VRAM
+and completed all 32k/64k/128k chat runs. No Docker container or temporary
+`/home/llm/models/tmp` data remained after the benchmark.
 
-```bash
-sudo apt-get install -y nvidia-container-toolkit
-sudo nvidia-ctk runtime configure --runtime=docker
-sudo systemctl restart docker
-docker run --rm --gpus all nvidia/cuda:12.6.0-base-ubuntu22.04 nvidia-smi
-```
+### LLama Vulkan special case
 
-The repository also provides
-`scripts/install-nvidia-container-toolkit.sh`, which performs the same setup
-and invokes the Docker GPU test.
+LLama Vulkan remains a separate backend family and must not be mixed into
+Intel or NVIDIA card columns. Its local material, prompt, and completion
+samples must be recorded independently for 32k, 64k, 128k, and, if advertised,
+256k.
 
-Docker itself is running and the Intel `/dev/dri` route is available. NVIDIA
-hardware, driver and Container Toolkit are installed; Docker GPU access is
-verified with `nvidia-smi`. Strata NVIDIA and vLLM CUDA now reach their Docker
-runtimes, while large-model VRAM/preset limits remain runtime-specific.
-SGLang, dotLLM, and EsiLLM have no active runtime modules and are therefore
-not backend Docker candidates in the current application.
+## Hardware-matched uncensored candidates
 
-### Qwen4 vLLM XPU artifact and blocker
+- NVIDIA LLama: `AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF` v6 AD-IQ2_XXS,
+  two shards totaling approximately 23.1 GB.
+- NVIDIA Strata: `strata-engine/Qwen4-35B-A3B-Strata` Compact, 11.49 GB.
+- Intel Strata: `strata-engine/Qwen4-35B-A3B-Strata` Ultra, 28.08 GB.
+- Intel Arc B70: `urakozz/Qwen4-35B-A3B-W4A16-g64-AutoRound-GPTQ`,
+  W4A16 41 GB, one 32 GB B70, MTP3, 131072 context, DFlash-2 drafter
+  `urakozz/Qwen4-35B-A3B-DFlash2-W4A16-g64-AutoRound`.
 
-The public vLLM-XPU Qwen4-MoE image limitation is not the only valid Intel
-Docker route. The native XeServe/XeBit4.9 container is now a verified alternative
-for Intel Arc: it serves the native XeBit checkpoint through `/v1/chat/completions`
-and completed the short benchmark with 30.10 tok/s client median.
+Do not use the GGUF uncensored candidate as a Strata `.strata` artifact.
 
-The benchmark Safetensors artifact is
-`Pilcothink/Qwen4-35B-A3B-int4-AutoRound`, based on
-`Qwen/Qwen4-35B-A3B` revision `c06f0c1`, in AutoRound GPTQ-packed W4A16
-group-128 form. The full 59 GiB local artifact is available under
-`/mnt/synology-backup/models/benchmark/Qwen4-35B-A3B-int4-AutoRound`.
+## Measurement rules
 
-The pinned `vllm/vllm-openai-xpu:v0.28.0` image does not recognize
-`qwen4_moe` in its Transformers installation. The current public Intel preview
-`intel/vllm:0.35.0-torch2.16.0-omix0.6.0-ubuntu26.04-downstream_preview-20261219`
-also reports the architecture as unknown. The vLLM XPU benchmark remains
-blocked until an Intel XPU image with Qwen4 MoE support is available; do not
-hide the incompatibility with profile or model-name substitutions.
-
-## Historical Qwen3.8-27B results
-
-Hardware: one Intel Arc Pro B70 32 GB.
-
-Model: `Qwen3.8-27B-GPTQ-Int4-sym-G128-MTP-BF16`.
-
-| Test | Model | Backend / runtime | KV | MTP | Graph | Scheduler | Shape | Result |
-|---|---|---|---|---|---|---|---|---:|
-| [Initial warmed bridge](tests/01-initial-warmed-bridge.md) | Qwen3.8-27B GPTQ INT4 G128 | vLLM XPU 0.28.0 | FP8 | MTP4 | Not fully recorded | Not fully recorded | 576 / 128 | 44.81 tok/s |
-| [Exact local p512/g128](tests/02-exact-local-p512-g128.md) | Qwen3.8-27B GPTQ INT4 G128 | vLLM XPU | FP8 | MTP4 | Not fully recorded | `max_num_seqs=1`, batch 8192 | 512 / 128 | 55.02 tok/s |
-| [Scheduler comparison](tests/03-scheduler-comparison.md) | Qwen3.8-27B GPTQ INT4 G128 | vLLM XPU | FP8 | MTP4 | Eager | `max_num_seqs=64`, batch 8192 | 512 / 128 | 25.28 tok/s |
-| [Scheduler without prefix cache](tests/04-scheduler-no-prefix-cache.md) | Qwen3.8-27B GPTQ INT4 G128 | vLLM XPU | FP8 | MTP4 | Eager | `max_num_seqs=64`, batch 8192 | 512 / 128 | 24.15 tok/s |
-| [Graph MTP4](tests/05-graph-mtp4.md) | Qwen3.8-27B GPTQ INT4 G128 | vLLM XPU 0.28.0 | FP8 | MTP4 | Enabled | `max_num_seqs=1`, batch 8192 | 132 output tokens | 46.862 tok/s |
-| [Eager MTP4](tests/06-eager-mtp4.md) | Qwen3.8-27B GPTQ INT4 G128 | vLLM XPU 0.28.0 | FP8 | MTP4 | Disabled | `max_num_seqs=1`, batch 8192 | 132 output tokens | 21.765 tok/s |
-| [Graph MTP2](tests/07-graph-mtp2.md) | Qwen3.8-27B GPTQ INT4 G128 | vLLM XPU 0.28.0 | FP8 | MTP2 | Enabled | `max_num_seqs=1`, batch 8192 | 132 output tokens | 51.857 tok/s |
-
-## External references and optimization notes
-
-These reports are not local Studio measurements and are not directly comparable to the table above.
-
-| Report | Evidence | Result |
-|---|---|---:|
-| [Reddit reference](tests/08-reddit-reference.md) | External vLLM XPU reference, five measured runs | 84.65 tok/s median |
-| [Optimization lab FP8 KV](tests/09-optimization-lab-fp8.md) | External result; quality-rejected checkpoint | 83.7019 tok/s |
-| [Optimization lab native KV](tests/10-optimization-lab-native-kv.md) | External result; quality-rejected checkpoint | 87.6054 tok/s |
-
-## Shared local parameters
-
-- GPU memory utilization: `0.88`
-- Maximum context: `131072`
-- Prefix caching: disabled for the local direct runs
-- Temperature: `0`
-- Target dtype: FP16
-- MTP draft: BF16 tensors on disk, loaded as FP16 at runtime
-- Local model path: `/home/llm/.cache/esi-ai/models/Qwen3.8-27B-GPTQ-Int4-sym-G128-MTP-BF16`
-
-Only local measurements from this Esi.AI session are listed above. External reference measurements are intentionally excluded from this overview. Studio was not running during the recorded local tests.
-
-## Archived backend test evidence
-
-The backend test record is historical evidence, not an active execution plan. It preserves the recorded provenance checks, runtime outcomes, and blockers.
-
-- [Backend test evidence archive](backend-test-plan.md)
-- [Qwen3.8 backend benchmark results and provenance](../../../../benchmarks/qwen38-backend-benchmark.md)
+- Context length must be 131072 unless the engine cannot advertise that length.
+- Record prompt count, completion count, TTFT, prefill tok/s, decode tok/s,
+  wall time, peak host/device memory, container state, health, API readiness,
+  and exact container cleanup.
+- Compare only warm runs using the same prompt, seed, completion limit, context,
+  and quantization family.
+- A row is not a passing backend until `/v1/models` and chat generation pass.
+- CUDA OOM, 503 loading, hung API ports, architecture mismatches, and card
+  mismatches are N/A performance rows, not speed samples.

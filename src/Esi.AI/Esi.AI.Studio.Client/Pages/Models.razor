@@ -201,7 +201,7 @@
     private readonly Dictionary<string, DownloadOptions> downloadOptions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> huggingFaceIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> modelDirectories = [];
-    private static readonly ConfigurationBackend[] supportedBackends = [ConfigurationBackend.Llama, ConfigurationBackend.OpenVino, ConfigurationBackend.Vllm, ConfigurationBackend.Strata];
+    private static readonly ConfigurationBackend[] supportedBackends = [ConfigurationBackend.Llama, ConfigurationBackend.OpenVino, ConfigurationBackend.Strata, ConfigurationBackend.Iais, ConfigurationBackend.Bline];
     private string searchQuery = string.Empty;
     private string searchLibrary = "gguf";
     private string searchTask = string.Empty;
@@ -294,8 +294,6 @@
             targets.Add(new("Versionen anzeigen", "gguf"));
         if (backends.Contains(ConfigurationBackend.OpenVino))
             targets.Add(new("OpenVINO herunterladen", "openvino"));
-        if (backends.Contains(ConfigurationBackend.Vllm))
-            targets.Add(new("Transformers herunterladen", "transformers"));
         if (backends.Contains(ConfigurationBackend.Strata) || model.Tags?.Any(tag => tag.Equals("strata", StringComparison.OrdinalIgnoreCase)) == true)
             targets.Add(new("Strata herunterladen", "strata"));
         return targets;
@@ -330,7 +328,7 @@
     private void SetHuggingFaceId(string modelPath, string? modelId) => huggingFaceIds[modelPath] = modelId ?? string.Empty;
     private static bool IsBackendAssigned(LocalModel model, ConfigurationBackend backend) => model.CompatibleBackends?.Contains(backend) == true;
     private static bool IsCompatible(LocalModel model, ConfigurationBackend backend) => IsBackendAssigned(model, backend);
-    private static string GetBackendLabel(ConfigurationBackend backend) => backend switch { ConfigurationBackend.Llama => "LLama", ConfigurationBackend.OpenVino => "OpenVINO", ConfigurationBackend.Vllm => "vLLM", ConfigurationBackend.Strata => "Strata", _ => backend.ToString() };
+    private static string GetBackendLabel(ConfigurationBackend backend) => backend switch { ConfigurationBackend.Llama => "LLama", ConfigurationBackend.OpenVino => "OpenVINO", ConfigurationBackend.Strata => "Strata", ConfigurationBackend.Iais => "Intel Arc Inference Server", ConfigurationBackend.Bline => "B-Line", _ => backend.ToString() };
     private static string FormatBackends(IReadOnlyList<ConfigurationBackend>? backends)
     {
         var labels = backends?.Where(supportedBackends.Contains).Select(GetBackendLabel).ToArray() ?? [];
@@ -379,7 +377,7 @@
     private readonly FilterOption[] licenseOptions = [.. new[] { "apache-2.0", "mit", "other", "openrail", "creativeml-openrail-m", "cc-by-nc-4.0", "openrail++", "cc-by-4.0", "gemma", "llama2", "llama3", "llama3.1", "llama3.2", "cc-by-nc-sa-4.0", "afl-3.0", "cc-by-sa-4.0", "gpl-3.0", "bsd-3-clause", "llama3.3", "agpl-3.0" }.Select(value => new FilterOption(value, "license:" + value)).ToArray()];
     private readonly FilterOption[] hardwareOptions = [new("CPU", "cpu"), new("NVIDIA CUDA", "cuda"), new("AMD ROCm", "rocm"), new("Intel GPU", "intel-gpu"), new("Intel NPU", "intel-npu"), new("Vulkan", "vulkan"), new("Apple Metal", "metal"), new("OpenVINO", "openvino")];
     private readonly FilterOption[] modelTreeOptions = [new("Base", "base"), new("Adapters", "adapter"), new("Finetunes", "finetune"), new("Quantizations", "quantized"), new("Merges", "merge")];
-    private readonly FilterOption[] appOptions = [new("llama.cpp", "llama.cpp"), new("LM Studio", "lmstudio"), new("Jan", "jan"), new("Draw Things", "drawthings"), new("DiffusionBee", "diffusionbee"), new("JoyFusion", "joyfusion"), new("vLLM", "vllm"), new("Ollama", "ollama"), new("MLX LM", "mlx-lm"), new("Docker Model Runner", "docker-model-runner"), new("Lemonade", "lemonade"), new("SGLang", "sglang"), new("Unsloth Desktop", "unsloth"), new("Pi", "pi"), new("Hermes Agent", "hermes-agent"), new("Atomic Chat", "atomic-chat"), new("OpenClaw", "openclaw")];
+    private readonly FilterOption[] appOptions = [new("llama.cpp", "llama.cpp"), new("LM Studio", "lmstudio"), new("Jan", "jan"), new("Draw Things", "drawthings"), new("DiffusionBee", "diffusionbee"), new("JoyFusion", "joyfusion"), new("Ollama", "ollama"), new("MLX LM", "mlx-lm"), new("Docker Model Runner", "docker-model-runner"), new("Lemonade", "lemonade"), new("SGLang", "sglang"), new("Unsloth Desktop", "unsloth"), new("Pi", "pi"), new("Hermes Agent", "hermes-agent"), new("Atomic Chat", "atomic-chat"), new("OpenClaw", "openclaw")];
     private readonly FilterOption[] inferenceProviderOptions = [.. new[] { ("Groq", "groq"), ("Novita", "novita"), ("Cerebras", "cerebras"), ("Nscale", "nscale"), ("fal", "fal-ai"), ("Together AI", "together"), ("Fireworks", "fireworks-ai"), ("Featherless AI", "featherless-ai"), ("Zai", "zai-org"), ("Replicate", "replicate"), ("Cohere", "cohere"), ("Scaleway", "scaleway"), ("Public AI", "publicai"), ("Baseten", "baseten"), ("OVHcloud AI Endpoints", "ovhcloud"), ("HF Inference API", "hf-inference"), ("DeepInfra", "deepinfra"), ("WaveSpeed", "wavespeed") }.Select(item => new FilterOption(item.Item1, item.Item2)).ToArray()];
     private readonly FilterOption[] deploymentOptions = [new("Inference Endpoints", "endpoints_compatible"), new("Microsoft Foundry", "deploy:azure"), new("Amazon SageMaker AI", "deploy:sagemaker")];
     private readonly FilterOption[] miscOptions = [new("text-generation-inference", "text-generation-inference"), new("Eval Results (legacy)", "model-index"), new("text-embeddings-inference", "text-embeddings-inference"), new("custom_code", "custom_code"), new("4-bit precision", "4-bit"), new("Merge", "merge"), new("8-bit precision", "8-bit"), new("Mixture of Experts", "moe"), new("Carbon Emissions", "co2_eq_emissions"), new("Eval Results", "eval-results")];

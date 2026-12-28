@@ -14,7 +14,4 @@
     <ProjectReference Include="../Esi.AI.Backend/Esi.AI.Backend.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="Esi.AI.Backend.Vllm.Xpu.Tests" />
-  </ItemGroup>
 </Project>

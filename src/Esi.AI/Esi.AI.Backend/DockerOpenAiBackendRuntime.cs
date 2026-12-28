@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -12,6 +13,9 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
 {
     private static readonly TimeSpan DefaultStartupTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan ReadinessPollInterval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan ApiRequestTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultGenerationInactivityTimeout = TimeSpan.FromSeconds(45);
+    private const int GenerationReadinessFailureTolerance = 3;
     private readonly object sync = new();
     private readonly SemaphoreSlim lifecycleLock = new(1, 1);
     private readonly IDockerContainerHost containerHost;
@@ -240,6 +244,7 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
         DockerContainerHandle activeContainer;
         string modelId;
         string? apiKey;
+        TimeSpan inactivityTimeout;
         lock (sync)
         {
             activeContainer = container
@@ -247,6 +252,7 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
             modelId = loadedModelId
                 ?? throw new InvalidOperationException($"The {Descriptor.RuntimeName} model has not finished loading.");
             apiKey = activeLaunch?.ApiKey;
+            inactivityTimeout = activeLaunch?.GenerationInactivityTimeout ?? DefaultGenerationInactivityTimeout;
             if (!string.Equals(request.BackendVariantId, Descriptor.Id, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"The request does not target backend variant '{Descriptor.Id}'.", nameof(request));
             if (request.ModelPath is not null && activeLaunch is not null &&
@@ -254,15 +260,84 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
                 throw new ArgumentException("The requested model path is not loaded by this backend.", nameof(request));
         }
 
-        var result = await OpenAiSseChatClient.GenerateAsync(
-            httpClient,
-            new Uri(activeContainer.BaseAddress, "v1/chat/completions"),
-            request with { Model = modelId },
-            onToken,
-            cancellationToken,
-            apiKey).ConfigureAwait(false);
-        await VerifyContainerStillReadyAsync(activeContainer, modelId, apiKey, cancellationToken).ConfigureAwait(false);
-        return result;
+        try
+        {
+            await VerifyContainerStatusAsync(activeContainer, "before generation").ConfigureAwait(false);
+            using var generationCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            using var watchdogCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var generationProgress = Stopwatch.StartNew();
+            var monitor = RunGenerationWatchdogAsync(
+                activeContainer,
+                generationProgress,
+                inactivityTimeout,
+                watchdogCancellation,
+                generationCancellation);
+            async Task TrackTokenAsync(string token)
+            {
+                generationProgress.Restart();
+                if (onToken is not null)
+                    await onToken(token).ConfigureAwait(false);
+            }
+
+            GenerationResult result;
+            try
+            {
+                result = await OpenAiSseChatClient.GenerateAsync(
+                    httpClient,
+                    new Uri(activeContainer.BaseAddress, "v1/chat/completions"),
+                    request with { Model = modelId },
+                    TrackTokenAsync,
+                    generationCancellation.Token,
+                    apiKey).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                var watchdogFailure = await monitor.ConfigureAwait(false);
+                if (watchdogFailure is not null)
+                    throw watchdogFailure;
+                throw;
+            }
+
+            watchdogCancellation.Cancel();
+            var monitorFailure = await monitor.ConfigureAwait(false);
+            if (monitorFailure is not null)
+                throw monitorFailure;
+            await VerifyContainerStillReadyAsync(activeContainer, modelId, apiKey, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (HttpRequestException exception)
+        {
+            var watchdogException = new DockerContainerWatchdogException(
+                $"{Descriptor.RuntimeName} OpenAI API stopped answering during generation.",
+                exception);
+            await RecoverFailedDockerContainerAsync(activeContainer, watchdogException).ConfigureAwait(false);
+            throw watchdogException;
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            var watchdogException = new DockerContainerWatchdogException(
+                $"{Descriptor.RuntimeName} OpenAI API timed out during generation.",
+                exception);
+            await RecoverFailedDockerContainerAsync(activeContainer, watchdogException).ConfigureAwait(false);
+            throw watchdogException;
+        }
+        catch (DockerContainerWatchdogException watchdogException)
+        {
+            await RecoverFailedDockerContainerAsync(activeContainer, watchdogException).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            var watchdogException = new DockerContainerWatchdogException(
+                $"{Descriptor.RuntimeName} Docker-backed inference failed during generation.",
+                exception);
+            await RecoverFailedDockerContainerAsync(activeContainer, watchdogException).ConfigureAwait(false);
+            throw watchdogException;
+        }
     }
 
     /// <summary>Creates the engine-specific Docker container request and expected model metadata.</summary>
@@ -292,12 +367,7 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
         while (stopwatch.Elapsed < startupTimeout)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!await containerHost.IsRunningAsync(activeContainer, cancellationToken).ConfigureAwait(false))
-            {
-                var logs = await containerHost.ReadLogsAsync(activeContainer, cancellationToken).ConfigureAwait(false);
-                throw new InvalidOperationException(
-                    $"{Descriptor.RuntimeName} container exited before the OpenAI API became ready.{Environment.NewLine}{logs}");
-            }
+            await VerifyContainerStatusAsync(activeContainer, "during startup").ConfigureAwait(false);
 
             try
             {
@@ -305,7 +375,9 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
                     HttpMethod.Get,
                     new Uri(activeContainer.BaseAddress, "v1/models"));
                 AddAuthorization(request, launch.ApiKey);
-                using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                requestCancellation.CancelAfter(ApiRequestTimeout);
+                using var response = await httpClient.SendAsync(request, requestCancellation.Token).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
                     var modelInfo = await ReadModelInfoAsync(response, launch.ExpectedModelId, cancellationToken).ConfigureAwait(false);
@@ -316,12 +388,15 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
             catch (HttpRequestException)
             {
             }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+            }
 
             await Task.Delay(ReadinessPollInterval, cancellationToken).ConfigureAwait(false);
         }
 
         var containerLogs = await containerHost.ReadLogsAsync(activeContainer, cancellationToken).ConfigureAwait(false);
-        throw new TimeoutException(
+        throw new DockerContainerWatchdogException(
             $"{Descriptor.RuntimeName} container did not publish model '{launch.ExpectedModelId ?? "any model"}' within {startupTimeout}.{Environment.NewLine}{containerLogs}");
     }
 
@@ -381,32 +456,206 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
         string? apiKey,
         CancellationToken cancellationToken)
     {
-        if (!await containerHost.IsRunningAsync(activeContainer, cancellationToken).ConfigureAwait(false))
-        {
-            var logs = await containerHost.ReadLogsAsync(activeContainer, cancellationToken).ConfigureAwait(false);
-            throw new InvalidOperationException(
-                $"{Descriptor.RuntimeName} container exited during generation.{Environment.NewLine}{logs}");
-        }
+        await VerifyContainerStatusAsync(activeContainer, "during or after generation").ConfigureAwait(false);
 
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
             new Uri(activeContainer.BaseAddress, "v1/models"));
         AddAuthorization(request, apiKey);
-        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
+        using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        requestCancellation.CancelAfter(ApiRequestTimeout);
+        try
         {
-            var logs = await containerHost.ReadLogsAsync(activeContainer, cancellationToken).ConfigureAwait(false);
-            throw new InvalidOperationException(
-                $"{Descriptor.RuntimeName} container stopped serving its model after generation " +
-                $"(HTTP {(int)response.StatusCode}).{Environment.NewLine}{logs}");
+            using var response = await httpClient.SendAsync(request, requestCancellation.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var logs = await containerHost.ReadLogsAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+                throw new DockerContainerWatchdogException(
+                    $"{Descriptor.RuntimeName} container stopped serving its model after generation " +
+                    $"(HTTP {(int)response.StatusCode}).{Environment.NewLine}{logs}");
+            }
+
+            if (await ReadModelInfoAsync(response, expectedModelId, cancellationToken).ConfigureAwait(false) is null)
+            {
+                var logs = await containerHost.ReadLogsAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+                throw new DockerContainerWatchdogException(
+                    $"{Descriptor.RuntimeName} container no longer reports model '{expectedModelId}' after generation." +
+                    $"{Environment.NewLine}{logs}");
+            }
+        }
+        catch (HttpRequestException exception)
+        {
+            var logs = await containerHost.ReadLogsAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+            throw new DockerContainerWatchdogException(
+                $"{Descriptor.RuntimeName} OpenAI API stopped answering after generation.{Environment.NewLine}{logs}",
+                exception);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            var logs = await containerHost.ReadLogsAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+            throw new DockerContainerWatchdogException(
+                $"{Descriptor.RuntimeName} OpenAI API readiness timed out after generation.{Environment.NewLine}{logs}",
+                exception);
+        }
+    }
+
+    private async Task VerifyContainerStatusAsync(
+        DockerContainerHandle activeContainer,
+        string phase)
+    {
+        DockerContainerStatus status;
+        try
+        {
+            status = await containerHost.InspectAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw new DockerContainerWatchdogException(
+                $"{Descriptor.RuntimeName} Docker state could not be inspected {phase}.",
+                exception);
         }
 
-        if (await ReadModelInfoAsync(response, expectedModelId, cancellationToken).ConfigureAwait(false) is null)
+        if (!status.IsUsable)
         {
-            var logs = await containerHost.ReadLogsAsync(activeContainer, cancellationToken).ConfigureAwait(false);
-            throw new InvalidOperationException(
-                $"{Descriptor.RuntimeName} container no longer reports model '{expectedModelId}' after generation." +
-                $"{Environment.NewLine}{logs}");
+            var logs = await containerHost.ReadLogsAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+            throw new DockerContainerWatchdogException(
+                $"{Descriptor.RuntimeName} Docker container is zombie/hung or unusable {phase}: " +
+                $"state='{status.State}', health='{status.Health}', dead={status.Dead}, " +
+                $"paused={status.Paused}, restarting={status.Restarting}, oomKilled={status.OOMKilled}, " +
+                $"exitCode={status.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}.{Environment.NewLine}{logs}");
+        }
+    }
+
+    private async Task<DockerContainerWatchdogException?> RunGenerationWatchdogAsync(
+        DockerContainerHandle activeContainer,
+        Stopwatch generationProgress,
+        TimeSpan inactivityTimeout,
+        CancellationTokenSource watchdogCancellation,
+        CancellationTokenSource generationCancellation)
+    {
+        if (inactivityTimeout <= TimeSpan.Zero)
+            inactivityTimeout = DefaultGenerationInactivityTimeout;
+        var apiReadinessFailures = 0;
+
+        while (!watchdogCancellation.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(ReadinessPollInterval, watchdogCancellation.Token).ConfigureAwait(false);
+                var status = await containerHost.InspectAsync(
+                    activeContainer,
+                    watchdogCancellation.Token).ConfigureAwait(false);
+                if (!status.IsUsable)
+                {
+                    var logs = await containerHost.ReadLogsAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+                    var failure = new DockerContainerWatchdogException(
+                        $"{Descriptor.RuntimeName} Docker container became zombie/hung or host-constrained during generation: " +
+                        $"state='{status.State}', health='{status.Health}', hostFreezeRisk={status.HostFreezeRisk}, " +
+                        $"cpu={status.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture)}%, " +
+                        $"memory={status.MemoryUsageBytes}/{status.MemoryLimitBytes}, " +
+                        $"pids={status.PidCount}, hostLoad={status.HostLoadAverage.ToString("0.00", CultureInfo.InvariantCulture)}." +
+                        $"{Environment.NewLine}{logs}");
+                    watchdogCancellation.Cancel();
+                    generationCancellation.Cancel();
+                    return failure;
+                }
+
+                using var readinessRequest = new HttpRequestMessage(
+                    HttpMethod.Get,
+                    new Uri(activeContainer.BaseAddress, "v1/models"));
+                AddAuthorization(readinessRequest, activeLaunch?.ApiKey);
+                using var readinessCancellation = CancellationTokenSource.CreateLinkedTokenSource(watchdogCancellation.Token);
+                readinessCancellation.CancelAfter(ApiRequestTimeout);
+                try
+                {
+                    using var readinessResponse = await httpClient.SendAsync(
+                        readinessRequest,
+                        readinessCancellation.Token).ConfigureAwait(false);
+                    apiReadinessFailures = readinessResponse.IsSuccessStatusCode
+                        ? 0
+                        : apiReadinessFailures + 1;
+                }
+                catch (HttpRequestException)
+                {
+                    apiReadinessFailures++;
+                }
+                catch (OperationCanceledException) when (!watchdogCancellation.IsCancellationRequested)
+                {
+                    apiReadinessFailures++;
+                }
+
+                if (apiReadinessFailures >= GenerationReadinessFailureTolerance)
+                {
+                    var logs = await containerHost.ReadLogsAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+                    var failure = new DockerContainerWatchdogException(
+                        $"{Descriptor.RuntimeName} OpenAI API stopped answering during generation after " +
+                        $"{apiReadinessFailures} consecutive readiness failures.{Environment.NewLine}{logs}");
+                    watchdogCancellation.Cancel();
+                    generationCancellation.Cancel();
+                    return failure;
+                }
+
+                if (generationProgress.Elapsed >= inactivityTimeout)
+                {
+                    var logs = await containerHost.ReadLogsAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+                    var failure = new DockerContainerWatchdogException(
+                        $"{Descriptor.RuntimeName} OpenAI generation made no progress for " +
+                        $"{inactivityTimeout.TotalSeconds:F0} seconds.{Environment.NewLine}{logs}");
+                    watchdogCancellation.Cancel();
+                    generationCancellation.Cancel();
+                    return failure;
+                }
+            }
+            catch (OperationCanceledException) when (watchdogCancellation.IsCancellationRequested)
+            {
+                return null;
+            }
+            catch (Exception exception)
+            {
+                var failure = new DockerContainerWatchdogException(
+                    $"{Descriptor.RuntimeName} Docker generation watchdog could not inspect or recover the container.",
+                    exception);
+                watchdogCancellation.Cancel();
+                generationCancellation.Cancel();
+                return failure;
+            }
+        }
+
+        return null;
+    }
+
+    private async Task RecoverFailedDockerContainerAsync(
+        DockerContainerHandle activeContainer,
+        Exception exception)
+    {
+        lock (sync)
+        {
+            if (container is not null &&
+                string.Equals(container.Id, activeContainer.Id, StringComparison.Ordinal))
+            {
+                container = null;
+                activeLaunch = null;
+                loadedModelId = null;
+                discoveredImageInput = false;
+                isLoading = false;
+                loadLog = exception.Message;
+            }
+        }
+
+        try
+        {
+            await containerHost.StopAsync(activeContainer, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception stopException)
+        {
+            throw new AggregateException(
+                $"{Descriptor.RuntimeName} Docker container failed and could not be cleaned up.",
+                exception,
+                stopException);
         }
     }
 
@@ -460,6 +709,7 @@ public abstract class DockerOpenAiBackendRuntime : IBackendRuntime
 /// <param name="SupportsImageInput">Whether the loaded model accepts image input.</param>
 /// <param name="ApiKey">Optional bearer token required by the engine API.</param>
 /// <param name="StartupTimeout">Optional engine-specific model startup timeout.</param>
+/// <param name="GenerationInactivityTimeout">Optional maximum time without a generated token or callback before the Docker watchdog declares the container hung.</param>
 public sealed record DockerBackendLaunch(
     DockerContainerRequest Container,
     string? ExpectedModelId,
@@ -472,6 +722,18 @@ public sealed record DockerBackendLaunch(
     bool SupportsImageInput,
     string? ApiKey = null,
     TimeSpan? StartupTimeout = null,
-    bool RequiresImageInput = false);
+    bool RequiresImageInput = false,
+    TimeSpan? GenerationInactivityTimeout = null);
 
 internal sealed record OpenAiModelInfo(string Id, bool SupportsImageInput);
+
+/// <summary>Indicates that a Docker inference container or its OpenAI API became unusable.</summary>
+public sealed class DockerContainerWatchdogException : InvalidOperationException
+{
+    /// <summary>Creates a watchdog exception for a Docker container lifecycle failure.</summary>
+    public DockerContainerWatchdogException(string message, Exception? innerException = null)
+        : base(message, innerException)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+    }
+}

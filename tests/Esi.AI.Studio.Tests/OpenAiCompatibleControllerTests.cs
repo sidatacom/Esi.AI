@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Esi.AI.Backend;
 using Esi.AI.Backend.Abstractions;
 using Esi.AI.Core.ModelLoading;
 using Esi.AI.Models;
@@ -145,6 +146,7 @@ public sealed class OpenAiCompatibleControllerTests
             null!,
             dbContextFactory,
             Options.Create(new ModelLibraryOptions { Directories = [directory] }));
+        using var llamaRuntime = new LlamaVulkanDockerRuntime();
         var dataService = new DataService(
             dbContextFactory,
             modelLibrary,
@@ -153,7 +155,7 @@ public sealed class OpenAiCompatibleControllerTests
             modelLibrary,
             new OpenVinoDiagnosticsService(),
             new OpenVinoDriverInstaller(),
-            new ModelRuntime(new BackendRuntimeResolver([])));
+            new ModelRuntime(new BackendRuntimeResolver([llamaRuntime])));
         await dataService.LocalModel_UpdateAsync(new ModelCompatibilityUpdate(
             modelPath,
             Capabilities: new ModelCapabilities(ToolCalling: false, ImageInput: true, Thinking: true)));
@@ -170,7 +172,7 @@ public sealed class OpenAiCompatibleControllerTests
             default,
             ConfigurationBackend.Llama));
 
-        using var runtime = new ModelRuntime(new BackendRuntimeResolver([]));
+        using var runtime = new ModelRuntime(new BackendRuntimeResolver([llamaRuntime]));
         var controller = CreateController(runtime, dataService: dataService);
 
         var result = await controller.ListModels(CancellationToken.None);

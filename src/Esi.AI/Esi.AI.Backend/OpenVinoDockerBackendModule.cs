@@ -57,7 +57,11 @@ public sealed class OpenVinoDockerRuntime(
             throw new FileNotFoundException("The OpenVINO model path was not found.", modelPath);
         var targetDevice = configuration.Device.ToUpperInvariant();
         if (!IsSupportedTargetDevice(targetDevice))
-            throw new ArgumentException("OpenVINO container inference requires GPU, MULTI:GPU, or NPU.", nameof(request));
+            throw new ArgumentException("OpenVINO container inference requires CPU, GPU, MULTI:GPU, or NPU.", nameof(request));
+        if ((targetDevice == "GPU" || targetDevice.StartsWith("GPU.", StringComparison.Ordinal)) &&
+            !DockerContainerHost.HasIntelGpu())
+            throw new NotSupportedException(
+                "OpenVINO GPU container inference requires an Intel GPU visible through /sys/class/drm.");
 
         var modelName = Directory.Exists(modelPath)
             ? Path.GetFileName(Path.TrimEndingDirectorySeparator(modelPath))
@@ -110,10 +114,12 @@ public sealed class OpenVinoDockerRuntime(
             arguments.AddRange(["--plugin_config", JsonSerializer.Serialize(pluginConfig)]);
         }
 
-        var devices = Directory.Exists("/dev/dri")
-            ? new[] { new DockerDevice("/dev/dri", "/dev/dri") }
-            : [];
-        if (devices.Length == 0)
+        var devices = targetDevice == "CPU"
+            ? []
+            : Directory.Exists("/dev/dri")
+                ? new[] { new DockerDevice("/dev/dri", "/dev/dri") }
+                : [];
+        if (targetDevice != "CPU" && devices.Length == 0)
             throw new DirectoryNotFoundException("OpenVINO GPU/NPU containers require the host /dev/dri device directory.");
         if (targetDevice == "NPU")
         {
@@ -167,6 +173,7 @@ public sealed class OpenVinoDockerRuntime(
     }
 
     private static bool IsSupportedTargetDevice(string targetDevice) =>
+        targetDevice == "CPU" ||
         targetDevice == "NPU" ||
         IsGpuTarget(targetDevice) ||
         targetDevice.StartsWith("MULTI:", StringComparison.Ordinal) &&

@@ -39,7 +39,12 @@ public enum CopilotSessionState
 public sealed record CopilotSessionMessage(
     string Role,
     string Content,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    int? TokenCount = null,
+    double? TokensPerSecond = null,
+    double? TimeToFirstTokenMs = null,
+    double? PrefillDurationMs = null,
+    double? DecodeDurationMs = null);
 
 public sealed record CopilotSessionStatus(
     Guid Id,

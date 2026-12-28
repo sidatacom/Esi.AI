@@ -99,7 +99,8 @@ public sealed class BackendSandboxBroker : IHostedService, IDisposable
                 ? ConfigurationBackend.OpenVino
                 : backendVariantId.StartsWith("llama.", StringComparison.OrdinalIgnoreCase)
                     ? ConfigurationBackend.Llama
-                : string.Equals(backendVariantId, "strata.intel", StringComparison.OrdinalIgnoreCase)
+                : string.Equals(backendVariantId, "strata.intel", StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(backendVariantId, "strata.nvidia", StringComparison.OrdinalIgnoreCase)
                     ? ConfigurationBackend.Strata
                     : throw new ArgumentException($"Backend variant '{backendVariantId}' is not supported.", nameof(backendVariantId));
         var response = await ExecuteAsync(new BackendWorkerRequest(

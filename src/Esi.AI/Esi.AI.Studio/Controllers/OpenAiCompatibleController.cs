@@ -177,7 +177,8 @@ public sealed class OpenAiCompatibleController(
     {
         if (configuration.Backend is not (ConfigurationBackend.Vllm or ConfigurationBackend.Strata or ConfigurationBackend.Sglang))
             return null;
-        if (string.Equals(configuration.BackendVariantId, "strata.intel", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(configuration.BackendVariantId, "strata.intel", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(configuration.BackendVariantId, "strata.nvidia", StringComparison.OrdinalIgnoreCase))
             return null;
 
         var request = BackendConfigurationJson.Deserialize<VllmLoadRequest>(
@@ -228,6 +229,14 @@ public sealed class OpenAiCompatibleController(
                     BackendConfigurationJson.Deserialize<StrataLoadRequest>(
                         configuration.ConfigurationJson,
                         configuration.BackendVariantId).ContextSize,
+                ConfigurationBackend.Iais =>
+                    BackendConfigurationJson.Deserialize<IaisLoadRequest>(
+                        configuration.ConfigurationJson,
+                        configuration.BackendVariantId).MaxModelLength,
+                ConfigurationBackend.Bline =>
+                    BackendConfigurationJson.Deserialize<BlineLoadRequest>(
+                        configuration.ConfigurationJson,
+                        configuration.BackendVariantId).MaxModelLength,
                 ConfigurationBackend.Vllm or ConfigurationBackend.Sglang =>
                     BackendConfigurationJson.Deserialize<VllmLoadRequest>(
                         configuration.ConfigurationJson,
@@ -647,6 +656,8 @@ public sealed class OpenAiCompatibleController(
                 : modelRuntime.GetBackendRoute(loadedModel.BackendVariantId) ?? loadedModel.Runtime,
             ConfigurationBackend.OpenVino => "OpenVINO",
             ConfigurationBackend.Vllm => "vLLM",
+            ConfigurationBackend.Iais => "Intel Arc Inference Server",
+            ConfigurationBackend.Bline => "B-Line",
             _ => status.Backend
         };
         return status with
