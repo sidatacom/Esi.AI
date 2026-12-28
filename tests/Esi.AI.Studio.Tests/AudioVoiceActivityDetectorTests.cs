@@ -46,6 +46,21 @@ public sealed class AudioVoiceActivityDetectorTests
     }
 
     [TestMethod]
+    public void Reset_WhenPartialUtteranceIsBuffered_DiscardsPendingAudio()
+    {
+        var detector = new AudioVoiceActivityDetector(new AudioChatOptions
+        {
+            VoiceThresholdRms = 1000,
+            MinimumSpeechMilliseconds = 100
+        });
+        detector.ProcessChunk(CreatePcmChunk(2000));
+
+        detector.Reset();
+
+        Assert.IsNull(detector.Flush());
+    }
+
+    [TestMethod]
     public void CreateWave_WritesPcm16MonoHeaderAndPayload()
     {
         var pcm = new byte[] { 1, 2, 3, 4 };

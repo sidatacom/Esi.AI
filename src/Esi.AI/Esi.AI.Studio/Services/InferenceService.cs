@@ -241,12 +241,21 @@ public sealed class InferenceService(
     {
         var content = request.Content.Trim();
         var historyMessages = chat.Messages.Select(message => new ChatMessage(message.Role, message.Content));
-        if (!string.IsNullOrWhiteSpace(request.ResponseLocale))
+        if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
         {
             historyMessages = historyMessages.Prepend(
-                new ChatMessage(
-                    "system",
-                    $"Reply only in BCP 47 locale '{request.ResponseLocale}'. Do not translate names or identifiers unnecessarily."));
+                new ChatMessage("system", request.SystemPrompt.Trim()));
+        }
+
+        var localeInstructionText = CreateLocaleInstruction(request.ResponseLocale);
+        var localeInstruction = string.IsNullOrWhiteSpace(localeInstructionText)
+            ? null
+            : new ChatMessage(
+                "system",
+                localeInstructionText);
+        if (localeInstruction is not null)
+        {
+            historyMessages = historyMessages.Append(localeInstruction);
         }
 
         var messages = historyMessages
@@ -340,5 +349,20 @@ public sealed class InferenceService(
             markFatalBackendFailure(exception);
             throw;
         }
+    }
+
+    internal static string? CreateLocaleInstruction(string? locale)
+    {
+        if (string.IsNullOrWhiteSpace(locale))
+            return null;
+
+        if (locale.StartsWith("de", StringComparison.OrdinalIgnoreCase))
+            return "SPRACHVERTRAG: Der Gast spricht Deutsch. Antworte ausschließlich auf Deutsch. " +
+                "Übersetze keine Wörter des Gastes ins Englische und wechsle nicht die Sprache. " +
+                "Namen, Orte und Eigennamen bleiben unverändert.";
+
+        return $"FINAL LANGUAGE CONTRACT: The visitor spoke in locale '{locale}'. " +
+            $"Write the entire answer only in {locale}. Never switch language or translate the visitor's text into another language. " +
+            "Keep names and identifiers unchanged.";
     }
 }

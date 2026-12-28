@@ -53,7 +53,7 @@ public sealed class PiperPhonemeTimingValidatorTests
     [TestMethod]
     public void ParseAndValidate_WithTimingGap_ThrowsAudioRuntimeException()
     {
-        var wav = PcmAudio.CreateWave(new byte[1600 * 2], 16000);
+        var wav = PcmAudio.CreateWave(new byte[800 * 2], 16000);
         const string timingJson = """
             {
               "phonemes": [
@@ -72,7 +72,7 @@ public sealed class PiperPhonemeTimingValidatorTests
     [TestMethod]
     public void ParseAndValidate_WithInconsistentPhonemeDuration_ThrowsAudioRuntimeException()
     {
-        var wav = PcmAudio.CreateWave(new byte[1600 * 2], 16000);
+        var wav = PcmAudio.CreateWave(new byte[4000], 16000);
         const string timingJson = """
             {
               "phonemes": [
@@ -85,6 +85,30 @@ public sealed class PiperPhonemeTimingValidatorTests
 
         Assert.ThrowsExactly<AudioRuntimeException>(
             () => PiperPhonemeTimingValidator.ParseAndValidate(timingJson, wav));
+    }
+
+    [TestMethod]
+    public void ParseAndValidate_WithPiperCombiningMarkers_SkipsDecorativeIntervals()
+    {
+        var wav = PcmAudio.CreateWave(new byte[4000], 16000);
+        const string timingJson = """
+            {
+              "phonemes": [
+                { "phoneme": "c", "start_ms": 0, "end_ms": 50, "duration_ms": 50 },
+                { "phoneme": "\u0327", "start_ms": 50, "end_ms": 75, "duration_ms": 25 },
+                { "phoneme": "s", "start_ms": 75, "end_ms": 100, "duration_ms": 25 },
+                { "phoneme": "\u0329", "start_ms": 100, "end_ms": 125, "duration_ms": 25 }
+              ],
+              "total_duration_ms": 125,
+              "sample_rate": 16000
+            }
+            """;
+
+        var timings = PiperPhonemeTimingValidator.ParseAndValidate(timingJson, wav);
+
+        Assert.HasCount(2, timings);
+        Assert.AreEqual("ç", timings[0].NormalizedIpa);
+        Assert.AreEqual("s", timings[1].NormalizedIpa);
     }
 
     [TestMethod]

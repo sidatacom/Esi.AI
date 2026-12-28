@@ -14,6 +14,7 @@ public interface IAudioChatService
 {
     AudioChatRuntimeReadiness Readiness();
     Task<AudioChatSessionInfo> StartAsync(string connectionId, AudioChatStartRequest request, CancellationToken cancellationToken);
+    Task GreetAsync(string connectionId, AudioChatGreetingRequest request, CancellationToken cancellationToken);
     Task<AudioChatChunkReceipt> WriteAudioAsync(string connectionId, AudioChatAudioChunkRequest request, CancellationToken cancellationToken);
     Task<bool> PlaybackCompletedAsync(string connectionId, Guid sessionId, Guid turnId);
     Task StopAsync(string connectionId, Guid sessionId, CancellationToken cancellationToken);
@@ -40,13 +41,21 @@ internal sealed class AudioChatService(
             settings.MaximumChunkBytes % sizeof(short) == 0 &&
             settings.BufferedChunkCapacity > 0 &&
             settings.VoiceThresholdRms > 0 &&
+            settings.BargeInThresholdRms >= settings.VoiceThresholdRms &&
             settings.EndOfSpeechSilenceMilliseconds > 0 &&
             settings.PreRollMilliseconds >= 0 &&
             settings.MinimumSpeechMilliseconds >= 0 &&
             settings.MaximumUtteranceSeconds > 0 &&
-            settings.PlaybackAcknowledgementTimeoutSeconds > 0
+            settings.PlaybackAcknowledgementTimeoutSeconds > 0 &&
+            settings.WhisperThreads > 0 &&
+            settings.WhisperBeamSize > 0 &&
+            settings.WhisperBestOf > 0 &&
+            settings.WhisperVadThreshold is >= 0 and <= 1 &&
+            settings.WhisperVadMinimumSpeechMilliseconds > 0 &&
+            settings.WhisperVadMinimumSilenceMilliseconds > 0 &&
+            settings.WhisperVadSpeechPaddingMilliseconds >= 0
                 ? null
-                : "AudioChat settings are invalid. Use 16 kHz PCM16 mono and positive buffer/VAD limits.";
+                : "AudioChat settings are invalid. Use 16 kHz PCM16 mono and positive STT/VAD limits.";
 
         return new AudioChatRuntimeReadiness(
             whisper.IsReady && piper.IsReady && settingsIssue is null,
@@ -72,6 +81,7 @@ internal sealed class AudioChatService(
             string.IsNullOrWhiteSpace(request.ModelPath) ||
             string.IsNullOrWhiteSpace(request.Backend))
             throw new ArgumentException("A chat, model path, and backend are required.", nameof(request));
+        ValidateSynthesisSettings(request.SynthesisSettings);
 
         var readiness = Readiness();
         if (!readiness.IsReady)
@@ -104,6 +114,56 @@ internal sealed class AudioChatService(
         return new AudioChatSessionInfo(session.Id, options.Value.SampleRate, "pcm_s16le_mono", options.Value.MaximumChunkBytes);
     }
 
+    public async Task GreetAsync(
+        string connectionId,
+        AudioChatGreetingRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Text);
+        var session = GetSession(connectionId, request.SessionId);
+        var locale = string.IsNullOrWhiteSpace(request.Locale)
+            ? session.Request.DefaultLocale ?? options.Value.DefaultLocale
+            : request.Locale;
+        var languageProfile = speechSynthesizer.ResolveLanguage(
+            locale,
+            session.Request.VoiceProfileId,
+            session.Request.VoiceGender);
+        var turnId = Guid.NewGuid();
+        using var turnCancellation = session.BeginTurn(turnId, cancellationToken);
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.SetPlayback(turnId, completion);
+        try
+        {
+            await SynthesizeAndSendAsync(
+                session,
+                turnId,
+                request.Text,
+                0,
+                languageProfile.Locale,
+                session.AcceptLanguage(languageProfile.Locale).Generation,
+                languageProfile.VoiceProfileId,
+                turnCancellation.Token).ConfigureAwait(false);
+            await hubContext.Clients.Client(connectionId)
+                .SendAsync(
+                    "AudioChat_PlaybackReady",
+                    new AudioChatPlaybackReady(session.Id, turnId, 0),
+                    turnCancellation.Token)
+                .ConfigureAwait(false);
+            await completion.Task.WaitAsync(
+                TimeSpan.FromSeconds(options.Value.PlaybackAcknowledgementTimeoutSeconds),
+                turnCancellation.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            session.ClearPlayback(turnId);
+            session.CompleteTurn(turnId);
+            if (!session.Cancellation.IsCancellationRequested)
+                await SendStateAsync(session, "listening", CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
     public async Task<AudioChatChunkReceipt> WriteAudioAsync(
         string connectionId,
         AudioChatAudioChunkRequest request,
@@ -118,9 +178,12 @@ internal sealed class AudioChatService(
                 $"Audio chunks must contain 1 to {options.Value.MaximumChunkBytes} bytes of complete PCM16 samples.",
                 nameof(request));
 
-        var session = GetSession(connectionId, request.SessionId);
+        var session = GetSessionOrNull(connectionId, request.SessionId);
+        if (session is null)
+            return new AudioChatChunkReceipt(false, "The audio-chat session is inactive or has ended.");
+        var rms = AudioVoiceActivityDetector.CalculateRms(request.Pcm16Mono);
         if (session.IsBusy &&
-            AudioVoiceActivityDetector.CalculateRms(request.Pcm16Mono) >= options.Value.VoiceThresholdRms &&
+            rms >= options.Value.BargeInThresholdRms &&
             session.TryCancelTurn(out var cancelledTurnId))
         {
             await hubContext.Clients.Client(connectionId)
@@ -130,10 +193,15 @@ internal sealed class AudioChatService(
                     cancellationToken)
                 .ConfigureAwait(false);
         }
+        if (ShouldSuppressAssistantEcho(session.IsBusy, rms, options.Value.BargeInThresholdRms))
+            return new AudioChatChunkReceipt(true);
 
         await session.Audio.Writer.WriteAsync(request.Pcm16Mono.ToArray(), cancellationToken).ConfigureAwait(false);
         return new AudioChatChunkReceipt(true);
     }
+
+    internal static bool ShouldSuppressAssistantEcho(bool isAssistantBusy, double rms, int bargeInThresholdRms) =>
+        isAssistantBusy && rms < bargeInThresholdRms;
 
     public Task<bool> PlaybackCompletedAsync(string connectionId, Guid sessionId, Guid turnId)
     {
@@ -179,9 +247,20 @@ internal sealed class AudioChatService(
                 if (utterance is null)
                     continue;
 
-                await ProcessUtteranceAsync(session, utterance, session.Cancellation.Token).ConfigureAwait(false);
-                while (session.Audio.Reader.TryRead(out _))
+                try
                 {
+                    await ProcessUtteranceAsync(session, utterance, session.Cancellation.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (session.Cancellation.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception exception)
+                {
+                    logger.LogWarning(exception,
+                        "Audio-chat turn failed for session {SessionId}; keeping the session active.",
+                        session.Id);
+                    await SendErrorAsync(session, exception).ConfigureAwait(false);
                 }
             }
 
@@ -228,21 +307,6 @@ internal sealed class AudioChatService(
             var transcription = await transcriber.TranscribeAsync(pcm16Mono, turnToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(transcription.Text))
                 return;
-            var languageProfile = speechSynthesizer.ResolveLanguage(transcription.DetectedLanguage);
-            var (languageGeneration, languageChanged) = session.AcceptLanguage(languageProfile.Locale);
-            if (languageChanged)
-            {
-                await hubContext.Clients.Client(session.ConnectionId)
-                    .SendAsync(
-                        "AudioChat_LanguageChanged",
-                        new AudioChatLanguageChanged(
-                            session.Id,
-                            languageProfile.Locale,
-                            languageGeneration),
-                        turnToken)
-                    .ConfigureAwait(false);
-            }
-
             await hubContext.Clients.Client(session.ConnectionId)
                 .SendAsync(
                     "AudioChat_Transcript",
@@ -254,16 +318,100 @@ internal sealed class AudioChatService(
                         transcription.LanguageProbability),
                     turnToken)
                 .ConfigureAwait(false);
+
+            var namedLocale = DetectNamedLocale(transcription.Text);
+            var pendingLocale = session.PendingLanguageLocale;
+            if (pendingLocale is not null)
+            {
+                var selectedPending = namedLocale is not null &&
+                    SameLanguage(namedLocale, pendingLocale);
+                if (selectedPending || IsAffirmative(transcription.Text))
+                {
+                    var (confirmedGeneration, confirmedChanged) = session.AcceptLanguage(pendingLocale);
+                    session.ClearPendingLanguage();
+                    if (confirmedChanged)
+                        await SendLanguageChangedAsync(
+                            session,
+                            pendingLocale,
+                            confirmedGeneration,
+                            turnToken).ConfigureAwait(false);
+                    await SpeakLanguagePromptAsync(
+                        session,
+                        turnId,
+                        BuildLanguageConfirmation(pendingLocale),
+                        pendingLocale,
+                        confirmedGeneration,
+                        turnToken).ConfigureAwait(false);
+                    return;
+                }
+
+                if ((namedLocale is not null &&
+                        SameLanguage(namedLocale, session.ActiveLocale)) ||
+                    IsNegative(transcription.Text))
+                {
+                    session.ClearPendingLanguage();
+                    await SpeakLanguagePromptAsync(
+                        session,
+                        turnId,
+                        BuildLanguageKept(session.ActiveLocale),
+                        session.ActiveLocale,
+                        session.LanguageGeneration,
+                        turnToken).ConfigureAwait(false);
+                    return;
+                }
+
+                await SpeakLanguagePromptAsync(
+                    session,
+                    turnId,
+                    BuildLanguageQuestion(session.ActiveLocale, pendingLocale),
+                    session.ActiveLocale,
+                    session.LanguageGeneration,
+                    turnToken).ConfigureAwait(false);
+                return;
+            }
+
+            var candidateLocale = namedLocale ??
+                TryResolveCredibleLanguageChange(session.ActiveLocale, transcription);
+            if (candidateLocale is not null)
+            {
+                session.SetPendingLanguage(candidateLocale);
+                await SpeakLanguagePromptAsync(
+                    session,
+                    turnId,
+                    BuildLanguageQuestion(session.ActiveLocale, candidateLocale),
+                    session.ActiveLocale,
+                    session.LanguageGeneration,
+                    turnToken).ConfigureAwait(false);
+                return;
+            }
+
+            var conversationLanguage = session.ActiveLocale;
+            var languageProfile = speechSynthesizer.ResolveLanguage(
+                conversationLanguage,
+                session.Request.VoiceProfileId,
+                session.Request.VoiceGender);
+            var (languageGeneration, languageChanged) = session.AcceptLanguage(languageProfile.Locale);
+            if (languageChanged)
+                await SendLanguageChangedAsync(
+                    session,
+                    languageProfile.Locale,
+                    languageGeneration,
+                    turnToken).ConfigureAwait(false);
             await SendStateAsync(session, "responding", turnToken).ConfigureAwait(false);
 
             await using var scope = scopeFactory.CreateAsyncScope();
             var dataService = scope.ServiceProvider.GetRequiredService<IDataService>();
+            var systemPrompt = BuildLowLatencySystemPrompt(
+                session.Request.ModelPath,
+                session.Request.SystemPrompt);
             var chatRequest = new ChatExchangeRequest(
                 transcription.Text,
                 session.Request.ModelPath,
                 session.Request.Backend,
                 BackendVariantId: session.Request.BackendVariantId,
-                ResponseLocale: languageProfile.Locale);
+                ResponseLocale: languageProfile.Locale,
+                SystemPrompt: systemPrompt,
+                VoiceProfileId: session.Request.VoiceProfileId);
             var pendingSpeech = new StringBuilder();
             PersistedChat? completedChat = null;
             var audioSequence = 0;
@@ -303,6 +451,7 @@ internal sealed class AudioChatService(
                         audioSequence,
                         languageProfile.Locale,
                         languageGeneration,
+                        languageProfile.VoiceProfileId,
                         turnToken).ConfigureAwait(false);
                     lastAudioSequence = audioSequence++;
                 }
@@ -323,6 +472,7 @@ internal sealed class AudioChatService(
                     audioSequence,
                     languageProfile.Locale,
                     languageGeneration,
+                    languageProfile.VoiceProfileId,
                     turnToken).ConfigureAwait(false);
                 lastAudioSequence = audioSequence;
             }
@@ -368,14 +518,21 @@ internal sealed class AudioChatService(
         int sequence,
         string locale,
         long languageGeneration,
+        string voiceProfileId,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text))
             return;
 
+        session.ResetVoiceActivity();
         await SendStateAsync(session, "speaking", cancellationToken).ConfigureAwait(false);
         var synthesis = await speechSynthesizer
-            .SynthesizeAsync(text, locale, cancellationToken)
+            .SynthesizeAsync(
+                text,
+                locale,
+                voiceProfileId,
+                session.Request.SynthesisSettings,
+                cancellationToken)
             .ConfigureAwait(false);
 
         await hubContext.Clients.Client(session.ConnectionId)
@@ -394,6 +551,65 @@ internal sealed class AudioChatService(
                     VisemeFrames: synthesis.VisemeFrames),
                 cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private async Task SendLanguageChangedAsync(
+        AudioSession session,
+        string locale,
+        long generation,
+        CancellationToken cancellationToken) =>
+        await hubContext.Clients.Client(session.ConnectionId)
+            .SendAsync(
+                "AudioChat_LanguageChanged",
+                new AudioChatLanguageChanged(session.Id, locale, generation),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+    private async Task SpeakLanguagePromptAsync(
+        AudioSession session,
+        Guid turnId,
+        string text,
+        string locale,
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        var profile = speechSynthesizer.ResolveLanguage(
+            locale,
+            session.Request.VoiceProfileId,
+            session.Request.VoiceGender);
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.SetPlayback(turnId, completion);
+        try
+        {
+            await hubContext.Clients.Client(session.ConnectionId)
+                .SendAsync(
+                    "AudioChat_Text",
+                    new AudioChatTextUpdate(session.Id, turnId, text),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            await SynthesizeAndSendAsync(
+                session,
+                turnId,
+                text,
+                0,
+                profile.Locale,
+                generation,
+                profile.VoiceProfileId,
+                cancellationToken).ConfigureAwait(false);
+            await hubContext.Clients.Client(session.ConnectionId)
+                .SendAsync(
+                    "AudioChat_PlaybackReady",
+                    new AudioChatPlaybackReady(session.Id, turnId, 0),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            await completion.Task.WaitAsync(
+                TimeSpan.FromSeconds(options.Value.PlaybackAcknowledgementTimeoutSeconds),
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            session.ClearPlayback(turnId);
+        }
     }
 
     private async Task SendStateAsync(AudioSession session, string state, CancellationToken cancellationToken) =>
@@ -415,14 +631,242 @@ internal sealed class AudioChatService(
         }
     }
 
-    private AudioSession GetSession(string connectionId, Guid sessionId) =>
-        GetSessionOrNull(connectionId, sessionId)
+    private AudioSession GetSession(string connectionId, Guid sessionId) => GetSessionOrNull(connectionId, sessionId)
         ?? throw new InvalidOperationException("The audio-chat session is not active for this SignalR connection.");
 
     private AudioSession? GetSessionOrNull(string connectionId, Guid sessionId) =>
         sessions.TryGetValue(connectionId, out var session) && session.Id == sessionId
             ? session
             : null;
+
+    internal static string? BuildLowLatencySystemPrompt(string modelPath, string? systemPrompt)
+    {
+        const string immutableReceptionRole =
+            "IMMUTABLE RECEPTION POLICY: Keep the confirmed conversation language. " +
+            "Never translate the visitor's words into another language and never switch languages on a short fragment, echo, or guess. " +
+            "A different language is offered only as a question and becomes active only after explicit guest confirmation. " +
+            "Speak like a receptionist: concise, friendly, and helpful.";
+        var reasoningMode = Path.GetFileName(modelPath).Contains(
+            "Nemotron",
+            StringComparison.OrdinalIgnoreCase)
+            ? "/no_think\n"
+            : string.Empty;
+        return string.IsNullOrWhiteSpace(systemPrompt)
+            ? $"{reasoningMode}{immutableReceptionRole}"
+            : $"{reasoningMode}{systemPrompt.Trim()}\n{immutableReceptionRole}";
+    }
+
+    private static void ValidateSynthesisSettings(AudioChatSynthesisSettings? settings)
+    {
+        if (settings is null)
+            return;
+        if (settings.SpeakerId < 0 ||
+            !double.IsFinite(settings.LengthScale) ||
+            settings.LengthScale < 0.1 ||
+            settings.LengthScale > 3 ||
+            !double.IsFinite(settings.NoiseScale) ||
+            settings.NoiseScale < 0 ||
+            settings.NoiseScale > 2 ||
+            !double.IsFinite(settings.NoiseWScale) ||
+            settings.NoiseWScale < 0 ||
+            settings.NoiseWScale > 2 ||
+            !double.IsFinite(settings.Volume) ||
+            settings.Volume < 0 ||
+            settings.Volume > 2 ||
+            !double.IsFinite(settings.SentenceSilence) ||
+            settings.SentenceSilence < 0 ||
+            settings.SentenceSilence > 5)
+            throw new ArgumentException(
+                "Piper synthesis settings are outside the supported ranges.",
+                "SynthesisSettings");
+    }
+
+    internal static string ResolveConversationLanguage(
+        string? activeLocale,
+        AudioChatTranscription transcription)
+    {
+        var detectedLocale = transcription.DetectedLanguage.Trim().ToLowerInvariant() switch
+        {
+            "de" or "de-de" => "de-DE",
+            "en" or "en-us" => "en-US",
+            "en-gb" => "en-GB",
+            var language => language
+        };
+        if (activeLocale is null ||
+            string.Equals(
+                activeLocale.Split('-', 2)[0],
+                detectedLocale.Split('-', 2)[0],
+                StringComparison.OrdinalIgnoreCase))
+            return detectedLocale;
+
+        var tokenCount = transcription.Text
+            .Split(
+                [' ', '\t', '\r', '\n'],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Length;
+        return tokenCount >= 3 && transcription.LanguageProbability is >= 0.9
+            ? detectedLocale
+            : activeLocale;
+    }
+
+    internal static string? TryResolveCredibleLanguageChange(
+        string activeLocale,
+        AudioChatTranscription transcription)
+    {
+        var detected = ResolveConversationLanguage(activeLocale, transcription);
+        return SameLanguage(activeLocale, detected) ? null : detected;
+    }
+
+    internal static bool SameLanguage(string? left, string? right) =>
+        !string.IsNullOrWhiteSpace(left) &&
+        !string.IsNullOrWhiteSpace(right) &&
+        string.Equals(
+            left.Split('-', 2)[0],
+            right.Split('-', 2)[0],
+            StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsAffirmative(string text)
+    {
+        var normalized = NormalizeLanguageText(text);
+        return new[]
+        {
+            "ja", "jawohl", "jep", "yes", "yeah", "yep", "oui", "si", "sí", "ok", "okay",
+            "sure", "continue", "weiter", "fortsetzen", "bitte", "please"
+        }.Any(word => normalized.Split(' ').Contains(word, StringComparer.Ordinal));
+    }
+
+    internal static bool IsNegative(string text)
+    {
+        var normalized = NormalizeLanguageText(text);
+        return new[]
+        {
+            "nein", "no", "non", "nie", "cancel", "abbrechen", "not", "dont", "don't"
+        }.Any(word => normalized.Split(' ').Contains(word, StringComparer.Ordinal));
+    }
+
+    internal static string? DetectNamedLocale(string text)
+    {
+        var normalized = NormalizeLanguageText(text);
+        var names = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["de-DE"] = ["deutsch", "german"],
+            ["en-US"] = ["englisch", "english", "anglais", "ingles"],
+            ["en-GB"] = ["british english", "uk english", "englisch britisch"],
+            ["nl-NL"] = ["niederlandisch", "nederlands", "dutch"],
+            ["da-DK"] = ["danisch", "dansk", "danish"],
+            ["no-NO"] = ["norwegisch", "norsk", "norwegian"],
+            ["sv-SE"] = ["schwedisch", "svenska", "swedish"],
+            ["is-IS"] = ["islandisch", "icelandic", "islenska"],
+            ["fr-FR"] = ["franzosisch", "french", "francais"],
+            ["es-ES"] = ["spanisch", "spanish", "espanol"],
+            ["ca-ES"] = ["katalanisch", "catalan"],
+            ["pt-PT"] = ["portugiesisch", "portuguese", "portugues"],
+            ["it-IT"] = ["italienisch", "italian", "italiano"],
+            ["ro-RO"] = ["rumanisch", "romanian", "romana"],
+            ["pl-PL"] = ["polnisch", "polish", "polski"],
+            ["cs-CZ"] = ["tschechisch", "czech", "cestina"],
+            ["sk-SK"] = ["slowakisch", "slovak", "slovencina"],
+            ["sl-SI"] = ["slowenisch", "slovenian", "slovenscina"],
+            ["hr-HR"] = ["kroatisch", "croatian", "hrvatski"],
+            ["sr-RS"] = ["serbisch", "serbian", "srpski"],
+            ["bg-BG"] = ["bulgarisch", "bulgarian"],
+            ["ru-RU"] = ["russisch", "russian"],
+            ["uk-UA"] = ["ukrainisch", "ukrainian"],
+            ["fi-FI"] = ["finnisch", "finnish", "suomi"],
+            ["hu-HU"] = ["ungarisch", "hungarian", "magyar"],
+            ["el-GR"] = ["griechisch", "greek"],
+            ["tr-TR"] = ["turkisch", "turkish", "turkce"]
+        };
+        return names.FirstOrDefault(pair =>
+                pair.Value.Any(name => normalized.Contains(
+                    name,
+                    StringComparison.Ordinal)))
+            .Key;
+    }
+
+    internal static string BuildLanguageQuestion(string activeLocale, string candidateLocale)
+    {
+        var candidateName = LocaleDisplayName(candidateLocale);
+        return activeLocale.Split('-', 2)[0].ToLowerInvariant() switch
+        {
+            "de" => $"Ich habe {candidateName} erkannt. Möchten Sie das Gespräch auf {candidateName} fortsetzen? Bitte bestätigen Sie mit Ja oder nennen Sie Ihre bevorzugte Sprache.",
+            "en" => $"I detected {candidateName}. Would you like to continue in {candidateName}? Please say yes or tell me your preferred language.",
+            "fr" => $"J'ai détecté {candidateName}. Voulez-vous continuer dans cette langue ? Dites oui ou indiquez votre langue préférée.",
+            "es" => $"He detectado {candidateName}. ¿Desea continuar en ese idioma? Diga sí o indique su idioma preferido.",
+            "it" => $"Ho rilevato {candidateName}. Vuole continuare in questa lingua? Dica sì oppure indichi la lingua desiderata.",
+            _ => $"Detected language: {candidateName}. Continue in this language? Please confirm or tell me your preferred language."
+        };
+    }
+
+    internal static string BuildLanguageConfirmation(string locale)
+    {
+        var name = LocaleDisplayName(locale);
+        return locale.Split('-', 2)[0].ToLowerInvariant() switch
+        {
+            "de" => "Gut, wir sprechen weiter auf Deutsch.",
+            "en" => "Okay, we will continue in English.",
+            "fr" => "D'accord, nous continuerons en français.",
+            "es" => "De acuerdo, continuaremos en español.",
+            "it" => "Bene, continueremo in italiano.",
+            _ => $"Okay, we will continue in {name}."
+        };
+    }
+
+    internal static string BuildLanguageKept(string locale) =>
+        locale.Split('-', 2)[0].ToLowerInvariant() switch
+        {
+            "de" => "Gut, wir bleiben bei Deutsch.",
+            "en" => "Okay, we will keep English.",
+            "fr" => "D'accord, nous restons en français.",
+            "es" => "De acuerdo, continuamos en español.",
+            "it" => "Bene, continuiamo in italiano.",
+            _ => $"Okay, we will keep {LocaleDisplayName(locale)}."
+        };
+
+    private static string LocaleDisplayName(string locale) => locale.Split('-', 2)[0].ToLowerInvariant() switch
+    {
+        "de" => "Deutsch",
+        "en" => locale.EndsWith("GB", StringComparison.OrdinalIgnoreCase) ? "British English" : "English",
+        "nl" => "Dutch",
+        "da" => "Danish",
+        "no" => "Norwegian",
+        "sv" => "Swedish",
+        "is" => "Icelandic",
+        "fr" => "French",
+        "es" => "Spanish",
+        "ca" => "Catalan",
+        "pt" => "Portuguese",
+        "it" => "Italian",
+        "ro" => "Romanian",
+        "pl" => "Polish",
+        "cs" => "Czech",
+        "sk" => "Slovak",
+        "sl" => "Slovenian",
+        "hr" => "Croatian",
+        "sr" => "Serbian",
+        "bg" => "Bulgarian",
+        "ru" => "Russian",
+        "uk" => "Ukrainian",
+        "fi" => "Finnish",
+        "hu" => "Hungarian",
+        "el" => "Greek",
+        "tr" => "Turkish",
+        var code => code
+    };
+
+    private static string NormalizeLanguageText(string text)
+    {
+        var normalized = text.Trim().ToLowerInvariant();
+        var result = new StringBuilder(normalized.Length);
+        foreach (var character in normalized)
+        {
+            if (char.IsLetterOrDigit(character) || character == ' ')
+                result.Append(character);
+            else if (result.Length > 0 && result[^1] != ' ')
+                result.Append(' ');
+        }
+        return result.ToString().Trim();
+    }
 
     private static bool TryTakeSpeechSegment(StringBuilder pendingSpeech, out string speechText)
     {
@@ -448,6 +892,7 @@ internal sealed class AudioChatService(
         private Guid currentPlaybackTurn;
         private readonly AudioTurnCancellation turnCancellation = new();
         private string? activeLocale;
+        private string? pendingLanguageLocale;
         private long languageGeneration;
 
         public AudioSession(
@@ -469,6 +914,10 @@ internal sealed class AudioChatService(
                 SingleWriter = false
             });
             VoiceActivityDetector = new AudioVoiceActivityDetector(options);
+            activeLocale = string.IsNullOrWhiteSpace(request.DefaultLocale)
+                ? options.DefaultLocale
+                : request.DefaultLocale;
+            languageGeneration = 1;
         }
 
         public string ConnectionId { get; }
@@ -480,6 +929,10 @@ internal sealed class AudioChatService(
         public AudioVoiceActivityDetector VoiceActivityDetector { get; }
         public Task Worker { get; set; } = Task.CompletedTask;
         public bool IsBusy => turnCancellation.IsBusy;
+        public string ActiveLocale => activeLocale ?? Request.DefaultLocale ?? "de-DE";
+        public long LanguageGeneration => languageGeneration;
+        public string? PendingLanguageLocale => pendingLanguageLocale;
+        public void ResetVoiceActivity() => VoiceActivityDetector.Reset();
 
         public (long Generation, bool Changed) AcceptLanguage(string locale)
         {
@@ -492,6 +945,15 @@ internal sealed class AudioChatService(
 
             return (languageGeneration, changed);
         }
+
+        public string SelectConversationLanguage(AudioChatTranscription transcription)
+            => ResolveConversationLanguage(activeLocale, transcription);
+
+        public void SetPendingLanguage(string locale) =>
+            pendingLanguageLocale = locale;
+
+        public void ClearPendingLanguage() =>
+            pendingLanguageLocale = null;
 
         public CancellationTokenSource BeginTurn(Guid turnId, CancellationToken cancellationToken) =>
             turnCancellation.BeginTurn(turnId, cancellationToken);

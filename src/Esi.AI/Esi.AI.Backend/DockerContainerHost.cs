@@ -628,7 +628,8 @@ public sealed class DockerContainerHost : IDockerContainerHost
         var processorPressure = host.LoadAverage > 0 &&
             host.LoadAverage >= Environment.ProcessorCount * 1.50d;
         var threadPressure = container.PidCount >= 1024;
-        var swapPressure = host.SwapUsageBytes > 0 &&
+        var swapPressure = hostMemoryPressure &&
+            host.SwapUsageBytes > 0 &&
             host.MemoryLimitBytes > 0 &&
             host.SwapUsageBytes >= host.MemoryLimitBytes / 20;
         return hostMemoryPressure || containerMemoryPressure || processorPressure ||

@@ -68,6 +68,11 @@ internal sealed class ServerAudioChatClientService : IAudioChatClientService
         CancellationToken cancellationToken = default) =>
         throw new InvalidOperationException("AudioChat must run in the Interactive WebAssembly client.");
 
+    public Task AudioChat_GreetAsync(
+        AudioChatGreetingRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("AudioChat must run in the Interactive WebAssembly client.");
+
     public Task<AudioChatChunkReceipt> AudioChat_AudioChunkAsync(
         AudioChatAudioChunkRequest request,
         CancellationToken cancellationToken = default) =>

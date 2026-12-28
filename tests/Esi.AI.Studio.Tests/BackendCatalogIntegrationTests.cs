@@ -1423,7 +1423,7 @@ public sealed class BackendCatalogIntegrationTests
             "openvino"
         };
 
-        Assert.AreEqual(12, configurations.Count);
+        Assert.AreEqual(13, configurations.Count);
         foreach (var variant in variants)
         {
             var variantConfigurations = configurations
@@ -1431,7 +1431,9 @@ public sealed class BackendCatalogIntegrationTests
                 .ToList();
             Assert.IsTrue(variantConfigurations.Count >= 1, variant);
             if (variant != "iais" && variant != "bline" && variant != "strata.nvidia")
-                Assert.IsTrue(variantConfigurations.Any(configuration => configuration.Name == "Reference"), variant);
+                Assert.IsTrue(variantConfigurations.Any(configuration =>
+                    configuration.Name == "Reference" ||
+                    configuration.Name == "Avatar - Nemotron Nano 12B"), variant);
             if (variant != "openvino" && variant != "bline")
             {
                 Assert.IsTrue(
@@ -1441,6 +1443,19 @@ public sealed class BackendCatalogIntegrationTests
             Assert.IsTrue(variantConfigurations.All(configuration => !configuration.AutoLaunch), variant);
             if (variant.StartsWith("llama.", StringComparison.Ordinal))
             {
+                if (variant == "llama.cuda12")
+                {
+                    var avatar = variantConfigurations.Single(configuration =>
+                        configuration.Name == "Avatar - Nemotron Nano 12B");
+                    var avatarRequest = BackendConfigurationJson.Deserialize<LoadModelRequest>(
+                        avatar.ConfigurationJson,
+                        variant);
+                    StringAssert.EndsWith(avatarRequest.ModelPath, "nvidia_NVIDIA-Nemotron-Nano-12B-v2-Q4_K_M.gguf");
+                    Assert.AreEqual(-1, avatarRequest.GpuLayerCount);
+                    Assert.AreEqual(8192u, avatarRequest.ContextSize);
+                    Assert.AreEqual("Q4_0", avatarRequest.Advanced.TypeK);
+                    Assert.AreEqual("Q4_0", avatarRequest.Advanced.TypeV);
+                }
                 var benchmark = variantConfigurations.Single(configuration => configuration.Name.StartsWith("Benchmark - Qwen4", StringComparison.Ordinal));
                 var request = BackendConfigurationJson.Deserialize<LoadModelRequest>(
                     benchmark.ConfigurationJson,

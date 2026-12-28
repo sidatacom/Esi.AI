@@ -1,0 +1,278 @@
+[
+  {
+    "locale": "ca-ES",
+    "gender": "female",
+    "profileId": "ca_ES-upc_ona-female",
+    "label": "ca-ES - Upc Ona (Dame)"
+  },
+  {
+    "locale": "cs-CZ",
+    "gender": "female",
+    "profileId": "cs_CZ-jirka-female",
+    "label": "cs-CZ - Jirka (Dame)"
+  },
+  {
+    "locale": "cs-CZ",
+    "gender": "male",
+    "profileId": "cs_CZ-jirka-male",
+    "label": "cs-CZ - Jirka (Herr)"
+  },
+  {
+    "locale": "da-DK",
+    "gender": "female",
+    "profileId": "da_DK-talesyntese-female",
+    "label": "da-DK - Talesyntese (Dame)"
+  },
+  {
+    "locale": "da-DK",
+    "gender": "male",
+    "profileId": "da_DK-talesyntese-male",
+    "label": "da-DK - Talesyntese (Herr)"
+  },
+  {
+    "locale": "de-DE",
+    "gender": "female",
+    "profileId": "de-DE-kerstin-medium-female",
+    "label": "de-DE - Kerstin Medium (Dame)"
+  },
+  {
+    "locale": "de-DE",
+    "gender": "male",
+    "profileId": "de-DE-thorsten-medium",
+    "label": "de-DE - Thorsten Medium (Herr)"
+  },
+  {
+    "locale": "el-GR",
+    "gender": "female",
+    "profileId": "el_GR-rapunzelina-female",
+    "label": "el-GR - Rapunzelina (Dame)"
+  },
+  {
+    "locale": "el-GR",
+    "gender": "male",
+    "profileId": "el_GR-rapunzelina-male",
+    "label": "el-GR - Rapunzelina (Herr)"
+  },
+  {
+    "locale": "en-GB",
+    "gender": "female",
+    "profileId": "en_GB-alba-female",
+    "label": "en-GB - Alba (Dame)"
+  },
+  {
+    "locale": "en-GB",
+    "gender": "male",
+    "profileId": "en_GB-northern_english_male-male",
+    "label": "en-GB - Northern English Male (Herr)"
+  },
+  {
+    "locale": "en-US",
+    "gender": "female",
+    "profileId": "en-US-amy-female",
+    "label": "en-US - Amy (Dame)"
+  },
+  {
+    "locale": "en-US",
+    "gender": "male",
+    "profileId": "en-US-bryce-male",
+    "label": "en-US - Bryce (Herr)"
+  },
+  {
+    "locale": "es-ES",
+    "gender": "male",
+    "profileId": "es_ES-davefx-male",
+    "label": "es-ES - Davefx (Herr)"
+  },
+  {
+    "locale": "fi-FI",
+    "gender": "female",
+    "profileId": "fi_FI-harri-female",
+    "label": "fi-FI - Harri (Dame)"
+  },
+  {
+    "locale": "fi-FI",
+    "gender": "male",
+    "profileId": "fi_FI-harri-male",
+    "label": "fi-FI - Harri (Herr)"
+  },
+  {
+    "locale": "fr-FR",
+    "gender": "female",
+    "profileId": "fr_FR-siwis-female",
+    "label": "fr-FR - Siwis (Dame)"
+  },
+  {
+    "locale": "hu-HU",
+    "gender": "female",
+    "profileId": "hu_HU-anna-female",
+    "label": "hu-HU - Anna (Dame)"
+  },
+  {
+    "locale": "hu-HU",
+    "gender": "male",
+    "profileId": "hu_HU-imre-male",
+    "label": "hu-HU - Imre (Herr)"
+  },
+  {
+    "locale": "is-IS",
+    "gender": "female",
+    "profileId": "is_IS-salka-female",
+    "label": "is-IS - Salka (Dame)"
+  },
+  {
+    "locale": "is-IS",
+    "gender": "male",
+    "profileId": "is_IS-steinn-male",
+    "label": "is-IS - Steinn (Herr)"
+  },
+  {
+    "locale": "it-IT",
+    "gender": "female",
+    "profileId": "it_IT-paola-female",
+    "label": "it-IT - Paola (Dame)"
+  },
+  {
+    "locale": "nl-NL",
+    "gender": "female",
+    "profileId": "nl_NL-mls-female",
+    "label": "nl-NL - Mls (Dame)"
+  },
+  {
+    "locale": "nl-NL",
+    "gender": "male",
+    "profileId": "nl_NL-pim-male",
+    "label": "nl-NL - Pim (Herr)"
+  },
+  {
+    "locale": "no-NO",
+    "gender": "female",
+    "profileId": "no_NO-talesyntese-female",
+    "label": "no-NO - Talesyntese (Dame)"
+  },
+  {
+    "locale": "no-NO",
+    "gender": "male",
+    "profileId": "no_NO-talesyntese-male",
+    "label": "no-NO - Talesyntese (Herr)"
+  },
+  {
+    "locale": "pl-PL",
+    "gender": "female",
+    "profileId": "pl_PL-gosia-female",
+    "label": "pl-PL - Gosia (Dame)"
+  },
+  {
+    "locale": "pl-PL",
+    "gender": "male",
+    "profileId": "pl_PL-darkman-male",
+    "label": "pl-PL - Darkman (Herr)"
+  },
+  {
+    "locale": "pt-PT",
+    "gender": "female",
+    "profileId": "pt_PT-tugão-female",
+    "label": "pt-PT - Tugão (Dame)"
+  },
+  {
+    "locale": "pt-PT",
+    "gender": "male",
+    "profileId": "pt_PT-tugão-male",
+    "label": "pt-PT - Tugão (Herr)"
+  },
+  {
+    "locale": "ro-RO",
+    "gender": "female",
+    "profileId": "ro_RO-mihai-female",
+    "label": "ro-RO - Mihai (Dame)"
+  },
+  {
+    "locale": "ro-RO",
+    "gender": "male",
+    "profileId": "ro_RO-mihai-male",
+    "label": "ro-RO - Mihai (Herr)"
+  },
+  {
+    "locale": "ru-RU",
+    "gender": "female",
+    "profileId": "ru_RU-irina-female",
+    "label": "ru-RU - Irina (Dame)"
+  },
+  {
+    "locale": "ru-RU",
+    "gender": "male",
+    "profileId": "ru_RU-ruslan-male",
+    "label": "ru-RU - Ruslan (Herr)"
+  },
+  {
+    "locale": "sk-SK",
+    "gender": "female",
+    "profileId": "sk_SK-lili-female",
+    "label": "sk-SK - Lili (Dame)"
+  },
+  {
+    "locale": "sk-SK",
+    "gender": "male",
+    "profileId": "sk_SK-lili-male",
+    "label": "sk-SK - Lili (Herr)"
+  },
+  {
+    "locale": "sl-SI",
+    "gender": "female",
+    "profileId": "sl_SI-artur-female",
+    "label": "sl-SI - Artur (Dame)"
+  },
+  {
+    "locale": "sl-SI",
+    "gender": "male",
+    "profileId": "sl_SI-artur-male",
+    "label": "sl-SI - Artur (Herr)"
+  },
+  {
+    "locale": "sr-RS",
+    "gender": "female",
+    "profileId": "sr_RS-serbski_institut-female",
+    "label": "sr-RS - Serbski Institut (Dame)"
+  },
+  {
+    "locale": "sr-RS",
+    "gender": "male",
+    "profileId": "sr_RS-serbski_institut-male",
+    "label": "sr-RS - Serbski Institut (Herr)"
+  },
+  {
+    "locale": "sv-SE",
+    "gender": "female",
+    "profileId": "sv_SE-lisa-female",
+    "label": "sv-SE - Lisa (Dame)"
+  },
+  {
+    "locale": "sv-SE",
+    "gender": "male",
+    "profileId": "sv_SE-nst-male",
+    "label": "sv-SE - Nst (Herr)"
+  },
+  {
+    "locale": "tr-TR",
+    "gender": "female",
+    "profileId": "tr_TR-dfki-female",
+    "label": "tr-TR - Dfki (Dame)"
+  },
+  {
+    "locale": "tr-TR",
+    "gender": "male",
+    "profileId": "tr_TR-fettah-male",
+    "label": "tr-TR - Fettah (Herr)"
+  },
+  {
+    "locale": "uk-UA",
+    "gender": "female",
+    "profileId": "uk_UA-lada-female",
+    "label": "uk-UA - Lada (Dame)"
+  },
+  {
+    "locale": "uk-UA",
+    "gender": "male",
+    "profileId": "uk_UA-ukrainian_tts-male",
+    "label": "uk-UA - Ukrainian Tts (Herr)"
+  }
+]

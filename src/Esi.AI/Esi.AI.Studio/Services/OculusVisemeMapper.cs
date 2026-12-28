@@ -1,4 +1,5 @@
 using System.Text;
+using System.Globalization;
 using Esi.AI.Models;
 
 namespace Esi.AI.Studio.Services;
@@ -17,6 +18,12 @@ internal static class OculusVisemeMapper
         ArgumentException.ThrowIfNullOrWhiteSpace(phoneme);
 
         var normalized = phoneme.Trim().Normalize(NormalizationForm.FormKC);
+        if (normalized == "\u0327")
+            return "ç";
+        normalized = string.Concat(normalized.Where(character =>
+            CharUnicodeInfo.GetUnicodeCategory(character) is not
+                UnicodeCategory.NonSpacingMark and
+                not UnicodeCategory.SpacingCombiningMark));
         normalized = normalized
             .Replace("ˈ", string.Empty, StringComparison.Ordinal)
             .Replace("ˌ", string.Empty, StringComparison.Ordinal)
@@ -163,7 +170,7 @@ internal static class OculusVisemeMapper
             case "h":
                 weights[11] = 1f;
                 break;
-            case "a" or "ɑ" or "ɒ" or "ɐ":
+            case "a" or "ɑ" or "ɒ" or "ɐ" or "ʌ":
                 weights[10] = 1f;
                 break;
             case "e" or "ɛ" or "æ" or "ə" or "ɜ" or "ɝ" or "ɚ" or "ɞ" or "ɘ":

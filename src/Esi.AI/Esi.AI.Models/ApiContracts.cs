@@ -481,7 +481,9 @@ public sealed record ChatExchangeRequest(
     IReadOnlyList<ChatImage>? Images = null,
     IReadOnlyList<ChatMessageContentPart>? ContentParts = null,
     string? BackendVariantId = null,
-    string? ResponseLocale = null);
+    string? ResponseLocale = null,
+    string? SystemPrompt = null,
+    string? VoiceProfileId = null);
 
 public sealed record ChatSummary(Guid Id, string Title, DateTime UpdatedAtUtc, int MessageCount);
 

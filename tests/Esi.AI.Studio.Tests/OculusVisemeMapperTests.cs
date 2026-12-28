@@ -62,6 +62,19 @@ public sealed class OculusVisemeMapperTests
     }
 
     [TestMethod]
+    public void CreateFrames_WithEnglishStrutVowel_UsesAaViseme()
+    {
+        var timings = new[]
+        {
+            new AudioChatPhonemeTiming("ʌ", "ʌ", 0, 50)
+        };
+
+        var frames = OculusVisemeMapper.CreateFrames(timings, 50);
+
+        Assert.AreEqual(1f, frames[0].Weights[10]);
+    }
+
+    [TestMethod]
     public void CreateFrames_WithGermanApproximants_UsesNearestOculusVowels()
     {
         var timings = new[]

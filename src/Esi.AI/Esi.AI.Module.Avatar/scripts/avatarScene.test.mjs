@@ -4,6 +4,7 @@ import {
     applyVisemeWeights,
     calculateVisemeWeightsAtTime,
     findVisemeMorphs,
+    isPlaybackGenerationCurrent,
     renderWhileSpeaking
 } from "./avatarScene.js";
 
@@ -150,6 +151,14 @@ test("findVisemeMorphs accepts exact Rocketbox Oculus morph names", () => {
     assert.equal(morphs.viseme_sil.length, 0);
     assert.equal(morphs.viseme_PP.length, 1);
     assert.equal(morphs.viseme_U.length, 1);
+});
+
+test("isPlaybackGenerationCurrent_ConsecutiveTurnsInSameLanguage_ReturnsTrue", () => {
+    assert.equal(isPlaybackGenerationCurrent(1, 1), true);
+});
+
+test("isPlaybackGenerationCurrent_OlderLanguageGeneration_ReturnsFalse", () => {
+    assert.equal(isPlaybackGenerationCurrent(2, 1), false);
 });
 
 test("renderWhileSpeaking applies frames from AudioContext time", () => {

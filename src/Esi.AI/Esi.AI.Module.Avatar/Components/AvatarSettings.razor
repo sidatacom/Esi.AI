@@ -1,0 +1,476 @@
+@namespace Esi.AI.Module.Avatar
+@using Microsoft.JSInterop
+@inject IJSRuntime JSRuntime
+@inject IDataService DataService
+@inject IConfiguration ConfigurationRoot
+@implements IAsyncDisposable
+
+<main class="avatar-settings-page">
+    @if (_loadFailed)
+    {
+        <p class="avatar-settings-error" role="alert">@_errorMessage</p>
+    }
+    else
+    {
+        <section class="avatar-settings-panel" aria-labelledby="avatar-llm-heading">
+            <h2 id="avatar-llm-heading">Sprachmodell</h2>
+            <p class="avatar-settings-note">Diese Studio-Konfiguration wird für den Empfang verwendet.</p>
+            <label for="avatar-model-configuration">LLM-Konfiguration</label>
+            <select id="avatar-model-configuration"
+                    class="avatar-settings-select"
+                    value="@_selectedModelConfigurationId"
+                    @onchange="UpdateModelConfiguration">
+                <option value="">Studio-Standard bzw. bereits geladenes Modell</option>
+                @foreach (var configuration in _modelConfigurations)
+                {
+                    <option value="@configuration.Id">
+                        @configuration.Name (@configuration.BackendVariantId)
+                    </option>
+                }
+            </select>
+        </section>
+
+        <section class="avatar-settings-panel" aria-labelledby="avatar-model-heading">
+            <h2 id="avatar-model-heading">Avatar-Modell</h2>
+            <label for="avatar-model">Darstellung</label>
+            <select id="avatar-model"
+                    class="avatar-settings-select"
+                    value="@_selectedAvatarModel"
+                    @onchange="UpdateAvatarModel">
+                <option value="/_content/Esi.AI.Module.Avatar/models/avatar/rocketbox-female.runtime.glb">Dame - Rocketbox Business Female 04</option>
+                <option value="/_content/Esi.AI.Module.Avatar/models/avatar/rocketbox-male.runtime.glb">Herr - Rocketbox Business Male 01</option>
+            </select>
+        </section>
+
+        <section class="avatar-settings-panel" aria-labelledby="avatar-voice-heading">
+            <h2 id="avatar-voice-heading">Stimme</h2>
+            <label for="avatar-default-locale">Empfangssprache</label>
+            <select id="avatar-default-locale"
+                    class="avatar-settings-select"
+                    value="@_defaultLocale"
+                    @onchange="UpdateDefaultLocale">
+                @foreach (var locale in AllLocaleLabels)
+                {
+                    <option value="@locale.Code">@locale.Label (@locale.Code)</option>
+                }
+            </select>
+            <p class="avatar-settings-note">Standard für Begrüßung, Gespräch und Avatar-Antwort. Kurzfragmente wechseln diese Sprache nicht.</p>
+            <label for="avatar-voice">Piper-Sprachprofil</label>
+            <select id="avatar-voice"
+                    class="avatar-settings-select"
+                    value="@_selectedVoiceProfileId"
+                    @onchange="UpdateVoice">
+                <option value="">Automatisch nach erkannter Sprache</option>
+                @foreach (var voice in _voiceOptions)
+                {
+                    <option value="@voice.ProfileId">@voice.Label</option>
+                }
+            </select>
+            <h3 class="avatar-language-matrix-heading">26-Sprachen-Matrix</h3>
+            <div class="avatar-language-matrix">
+                @foreach (var locale in AllLocaleLabels)
+                {
+                    var female = _voiceOptions.FirstOrDefault(option =>
+                        string.Equals(option.Locale, locale.Code, StringComparison.OrdinalIgnoreCase) &&
+                        option.Gender == "female");
+                    var male = _voiceOptions.FirstOrDefault(option =>
+                        string.Equals(option.Locale, locale.Code, StringComparison.OrdinalIgnoreCase) &&
+                        option.Gender == "male");
+                    <div class="avatar-language-row">
+                        <strong>@locale.Code</strong>
+                        <span>@locale.Label</span>
+                        <span class="@(female is null ? "avatar-voice-missing" : "avatar-voice-installed")">Dame: @(female?.Label ?? "nicht installiert")</span>
+                        <span class="@(male is null ? "avatar-voice-missing" : "avatar-voice-installed")">Herr: @(male?.Label ?? "nicht installiert")</span>
+                    </div>
+                }
+            </div>
+        </section>
+
+        <section class="avatar-settings-panel" aria-labelledby="avatar-role-heading">
+            <h2 id="avatar-role-heading">Empfangsrolle</h2>
+            <p class="avatar-settings-note">Sprachstabilität, Sprachwechsel-Bestätigung und Übersetzungsverbot sind feste Systemregeln und nicht editierbar.</p>
+            <label for="avatar-system-prompt">System-Prompt</label>
+            <textarea id="avatar-system-prompt"
+                      class="avatar-settings-textarea"
+                      rows="5"
+                      value="@_systemPrompt"
+                      @oninput="UpdateSystemPrompt"></textarea>
+        </section>
+
+        <section class="avatar-settings-panel" aria-labelledby="avatar-synthesis-heading">
+            <h2 id="avatar-synthesis-heading">Stimm-Synthese</h2>
+            <p class="avatar-settings-note">Piper-Parameter gelten beim nächsten Empfangsstart.</p>
+            <label for="avatar-speaker-id">Sprecher-ID (leer = Modellstandard)</label>
+            <input id="avatar-speaker-id"
+                   class="avatar-settings-input"
+                   type="number"
+                   min="0"
+                   step="1"
+                   value="@_speakerId"
+                   @onchange="UpdateSpeakerId" />
+            <label for="avatar-length-scale">Sprechtempo / Dauerfaktor</label>
+            <input id="avatar-length-scale"
+                   class="avatar-settings-input"
+                   type="number"
+                   min="0.1"
+                   max="3"
+                   step="0.01"
+                   value="@FormatNumber(_lengthScale)"
+                   @onchange="UpdateLengthScale" />
+            <label for="avatar-noise-scale">Stimmvariation (Noise Scale)</label>
+            <input id="avatar-noise-scale"
+                   class="avatar-settings-input"
+                   type="number"
+                   min="0"
+                   max="2"
+                   step="0.001"
+                   value="@FormatNumber(_noiseScale)"
+                   @onchange="UpdateNoiseScale" />
+            <label for="avatar-noise-w-scale">Dauer-Prosodie (Noise W)</label>
+            <input id="avatar-noise-w-scale"
+                   class="avatar-settings-input"
+                   type="number"
+                   min="0"
+                   max="2"
+                   step="0.001"
+                   value="@FormatNumber(_noiseWScale)"
+                   @onchange="UpdateNoiseWScale" />
+            <label for="avatar-volume">Lautstärke</label>
+            <input id="avatar-volume"
+                   class="avatar-settings-input"
+                   type="number"
+                   min="0"
+                   max="2"
+                   step="0.01"
+                   value="@FormatNumber(_volume)"
+                   @onchange="UpdateVolume" />
+            <label for="avatar-sentence-silence">Satzpause (Sekunden)</label>
+            <input id="avatar-sentence-silence"
+                   class="avatar-settings-input"
+                   type="number"
+                   min="0"
+                   max="5"
+                   step="0.05"
+                   value="@FormatNumber(_sentenceSilence)"
+                   @onchange="UpdateSentenceSilence" />
+            <label class="avatar-settings-checkbox">
+                <input type="checkbox"
+                       checked="@_normalizeAudio"
+                       @onchange="UpdateNormalizeAudio" />
+                Audio normalisieren
+            </label>
+        </section>
+
+        <section class="avatar-settings-panel" aria-labelledby="microphone-heading">
+            <h2 id="microphone-heading">Eingabegerät</h2>
+            <p class="avatar-settings-note">Wählen Sie das Mikrofon für den Rezeptions-Avatar aus.</p>
+            <label for="avatar-microphone-device">Mikrofon</label>
+            <select id="avatar-microphone-device"
+                    class="avatar-settings-select"
+                    value="@_selectedDeviceId"
+                    @onfocus="RefreshDevicesAsync"
+                    @onchange="UpdateDevice">
+                <option value="">Systemstandard</option>
+                @foreach (var device in _devices)
+                {
+                    <option value="@device.DeviceId">@device.Label</option>
+                }
+            </select>
+            <button type="button" class="avatar-settings-save" @onclick="SaveAllAsync">
+                Avatar-Einstellungen speichern
+            </button>
+            @if (!string.IsNullOrWhiteSpace(_statusMessage))
+            {
+                <p class="avatar-settings-status" role="status">@_statusMessage</p>
+            }
+        </section>
+    }
+</main>
+
+<style>
+    .avatar-settings-page { display: grid; }
+    .avatar-settings-panel { display: grid; max-width: 42rem; gap: .65rem; border: 1px solid #d9d4ca; background: #fff; padding: 1.25rem; }
+    .avatar-settings-panel h2 { margin: 0; }
+    .avatar-settings-note { margin: 0 0 .35rem; color: #5e625f; }
+    .avatar-settings-panel label { font-weight: 700; }
+    .avatar-settings-select, .avatar-settings-input { box-sizing: border-box; width: 100%; border: 1px solid #c9c4bb; padding: .7rem; font: inherit; background: #fff; }
+    .avatar-settings-checkbox { display: flex; align-items: center; gap: .5rem; }
+    .avatar-settings-save { justify-self: start; border: 1px solid #176b5b; background: #176b5b; color: #fff; padding: .65rem 1rem; font: inherit; font-weight: 700; }
+    .avatar-settings-textarea { box-sizing: border-box; width: 100%; resize: vertical; border: 1px solid #c9c4bb; padding: .7rem; font: inherit; }
+    .avatar-settings-status { margin: .25rem 0 0; color: #185b3a; }
+    .avatar-language-matrix-heading { margin: 1rem 0 .25rem; }
+    .avatar-language-matrix { display: grid; border-top: 1px solid #ebe7df; }
+    .avatar-language-row { display: grid; grid-template-columns: 5.5rem 8rem 1fr 1fr; gap: .5rem; align-items: center; padding: .45rem 0; border-bottom: 1px solid #ebe7df; font-size: .82rem; }
+    .avatar-voice-installed { color: #185b3a; }
+    .avatar-voice-missing { color: #8b5b24; }
+    .avatar-settings-error { color: #8b2f22; }
+</style>
+
+@code {
+    private IJSObjectReference? _microphoneModule;
+    private IReadOnlyList<MicrophoneDevice> _devices = [];
+    private string _selectedDeviceId = string.Empty;
+    private string _selectedAvatarModel = "/_content/Esi.AI.Module.Avatar/models/avatar/rocketbox-female.runtime.glb";
+    private string _selectedVoiceProfileId = string.Empty;
+    private string _defaultLocale = "de-DE";
+    private string _selectedModelConfigurationId = string.Empty;
+    private int? _speakerId;
+    private double _lengthScale = 1;
+    private double _noiseScale = 0.5;
+    private double _noiseWScale = 0.333;
+    private bool _normalizeAudio = true;
+    private double _volume = 1;
+    private double _sentenceSilence;
+    private string _systemPrompt = DefaultSystemPrompt;
+    private string? _statusMessage;
+    private string? _errorMessage;
+    private bool _loadFailed;
+
+    private IReadOnlyList<VoiceOption> _voiceOptions = [];
+    private IReadOnlyList<ModelConfiguration> _modelConfigurations = [];
+    private const string DefaultSystemPrompt = """
+        Du bist der freundliche digitale Empfangsassistent von Esi AI.
+        Begruesse die Gaeste professionell und hilfsbereit.
+        Frag, ob der Gast einen Termin hat, und warte auf seine Antwort.
+        Falls ja, greift Version 1:
+        Frag nach dem Namen und der Uhrzeit des Termins. Warte auf die Antwort.
+        Wenn Name und Uhrzeit bekannt sind, sage dem Gast, dass er ins Wartezimmer gehen und dort warten soll. Sage auch, dass er aufgerufen wird, wenn er an der Reihe ist.
+        Falls nein, greift Version 2:
+        Frag, ob es ein Notfall ist. Warte auf die Antwort.
+        Wenn es kein Notfall ist, sage dem Gast, dass er ins Wartezimmer gehen soll und dort warten muss, bis er aufgerufen wird.
+        Wenn es ein Notfall ist, greift Version 3:
+        Sage dem Gast, dass er ins Wartezimmer gehen soll und so schnell wie moeglich jemand zu ihm kommt.
+        Erzaehle nur eine der drei Versionen.
+        """;
+
+    private static readonly LocaleLabel[] AllLocaleLabels =
+    [
+        new("de-DE", "Deutsch"),
+        new("en-GB", "Englisch GB"),
+        new("en-US", "Englisch US"),
+        new("nl-NL", "Niederländisch"),
+        new("da-DK", "Dänisch"),
+        new("no-NO", "Norwegisch"),
+        new("sv-SE", "Schwedisch"),
+        new("is-IS", "Isländisch"),
+        new("fr-FR", "Französisch"),
+        new("es-ES", "Spanisch"),
+        new("ca-ES", "Katalanisch"),
+        new("pt-PT", "Portugiesisch"),
+        new("it-IT", "Italienisch"),
+        new("ro-RO", "Rumänisch"),
+        new("pl-PL", "Polnisch"),
+        new("cs-CZ", "Tschechisch"),
+        new("sk-SK", "Slowakisch"),
+        new("sl-SI", "Slowenisch"),
+        new("hr-HR", "Kroatisch"),
+        new("sr-RS", "Serbisch"),
+        new("bg-BG", "Bulgarisch"),
+        new("ru-RU", "Russisch"),
+        new("uk-UA", "Ukrainisch"),
+        new("fi-FI", "Finnisch"),
+        new("hu-HU", "Ungarisch"),
+        new("el-GR", "Griechisch"),
+        new("tr-TR", "Türkisch")
+    ];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _microphoneModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./_content/Esi.AI.Module.Avatar/js/avatarMicrophone.js");
+            _devices = await _microphoneModule.InvokeAsync<IReadOnlyList<MicrophoneDevice>>(
+                "enumerateMicrophones");
+            _selectedDeviceId = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredMicrophoneDeviceId") ?? string.Empty;
+            _selectedAvatarModel = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredAvatarModelUrl");
+            if (string.IsNullOrWhiteSpace(_selectedAvatarModel))
+            {
+                _selectedAvatarModel = "/_content/Esi.AI.Module.Avatar/models/avatar/rocketbox-female.runtime.glb";
+            }
+            _selectedVoiceProfileId = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredVoiceProfileId") ?? string.Empty;
+            _defaultLocale = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredDefaultLocale") ?? "de-DE";
+            _selectedModelConfigurationId = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredModelConfigurationId") ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(_selectedModelConfigurationId))
+                _selectedModelConfigurationId = ConfigurationRoot["Avatar:ConfigurationId"] ?? string.Empty;
+            _modelConfigurations = (await DataService.ModelConfiguration_ReadAsync())
+                .OrderBy(configuration => configuration.Name)
+                .ThenBy(configuration => configuration.BackendVariantId)
+                .ToArray();
+            _systemPrompt = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredSystemPrompt") ?? DefaultSystemPrompt;
+            var synthesisSettings = await _microphoneModule.InvokeAsync<AudioChatSynthesisSettings>(
+                "getPreferredSynthesisSettings");
+            _speakerId = synthesisSettings.SpeakerId;
+            _lengthScale = synthesisSettings.LengthScale;
+            _noiseScale = synthesisSettings.NoiseScale;
+            _noiseWScale = synthesisSettings.NoiseWScale;
+            _normalizeAudio = synthesisSettings.NormalizeAudio;
+            _volume = synthesisSettings.Volume;
+            _sentenceSilence = synthesisSettings.SentenceSilence;
+            _voiceOptions = await _microphoneModule.InvokeAsync<IReadOnlyList<VoiceOption>>(
+                "getAvailableVoiceProfiles");
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (JSException exception)
+        {
+            _loadFailed = true;
+            _errorMessage = exception.Message;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task RefreshDevicesAsync()
+    {
+        if (_microphoneModule is null)
+        {
+            return;
+        }
+
+        _devices = await _microphoneModule.InvokeAsync<IReadOnlyList<MicrophoneDevice>>(
+            "refreshMicrophones");
+        _selectedDeviceId = await _microphoneModule.InvokeAsync<string>(
+            "getPreferredMicrophoneDeviceId") ?? string.Empty;
+        _statusMessage = "Verfügbare Mikrofone wurden aktualisiert.";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateAvatarModel(ChangeEventArgs eventArgs)
+    {
+        _selectedAvatarModel = eventArgs.Value?.ToString() ?? string.Empty;
+    }
+
+    private void UpdateVoice(ChangeEventArgs eventArgs)
+    {
+        _selectedVoiceProfileId = eventArgs.Value?.ToString() ?? string.Empty;
+    }
+
+    private void UpdateDefaultLocale(ChangeEventArgs eventArgs)
+    {
+        _defaultLocale = eventArgs.Value?.ToString() ?? "de-DE";
+    }
+
+    private void UpdateModelConfiguration(ChangeEventArgs eventArgs)
+    {
+        _selectedModelConfigurationId = eventArgs.Value?.ToString() ?? string.Empty;
+    }
+
+    private void UpdateSystemPrompt(ChangeEventArgs eventArgs)
+    {
+        _systemPrompt = eventArgs.Value?.ToString() ?? string.Empty;
+    }
+
+    private void UpdateSpeakerId(ChangeEventArgs eventArgs) =>
+        _speakerId = int.TryParse(eventArgs.Value?.ToString(), out var value) && value >= 0
+            ? value
+            : null;
+
+    private void UpdateLengthScale(ChangeEventArgs eventArgs) =>
+        _lengthScale = ParseNumber(eventArgs, _lengthScale);
+
+    private void UpdateNoiseScale(ChangeEventArgs eventArgs) =>
+        _noiseScale = ParseNumber(eventArgs, _noiseScale);
+
+    private void UpdateNoiseWScale(ChangeEventArgs eventArgs) =>
+        _noiseWScale = ParseNumber(eventArgs, _noiseWScale);
+
+    private void UpdateVolume(ChangeEventArgs eventArgs) =>
+        _volume = ParseNumber(eventArgs, _volume);
+
+    private void UpdateSentenceSilence(ChangeEventArgs eventArgs) =>
+        _sentenceSilence = ParseNumber(eventArgs, _sentenceSilence);
+
+    private void UpdateNormalizeAudio(ChangeEventArgs eventArgs) =>
+        _normalizeAudio = eventArgs.Value is bool value && value;
+
+    private async Task SaveAllAsync()
+    {
+        if (_microphoneModule is null)
+            return;
+
+        await _microphoneModule.InvokeVoidAsync(
+            "setPreferredAvatarModelUrl",
+            _selectedAvatarModel);
+        await _microphoneModule.InvokeVoidAsync(
+            "setPreferredVoiceProfileId",
+            _selectedVoiceProfileId);
+        await _microphoneModule.InvokeVoidAsync(
+            "setPreferredDefaultLocale",
+            _defaultLocale);
+        await _microphoneModule.InvokeVoidAsync(
+            "setPreferredModelConfigurationId",
+            _selectedModelConfigurationId);
+        await _microphoneModule.InvokeVoidAsync(
+            "setPreferredMicrophoneDeviceId",
+            _selectedDeviceId);
+        await _microphoneModule.InvokeVoidAsync(
+            "setPreferredSystemPrompt",
+            _systemPrompt);
+        await _microphoneModule.InvokeVoidAsync(
+            "setPreferredSynthesisSettings",
+            new AudioChatSynthesisSettings(
+                _speakerId,
+                _lengthScale,
+                _noiseScale,
+                _noiseWScale,
+                _normalizeAudio,
+                _volume,
+                _sentenceSilence));
+        _statusMessage = "LLM-Konfiguration, Empfangssprache, Avatar-Modell, Stimme, Mikrofon, Empfangsrolle und Stimm-Synthese wurden gespeichert.";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateDevice(ChangeEventArgs eventArgs)
+    {
+        _selectedDeviceId = eventArgs.Value?.ToString() ?? string.Empty;
+    }
+
+    private static double ParseNumber(ChangeEventArgs eventArgs, double fallback) =>
+        double.TryParse(
+            eventArgs.Value?.ToString(),
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var value)
+            ? value
+            : fallback;
+
+    private static string FormatNumber(double value) =>
+        value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_microphoneModule is null)
+            return;
+
+        try
+        {
+            await _microphoneModule.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        finally
+        {
+            _microphoneModule = null;
+        }
+    }
+
+    private sealed record MicrophoneDevice(string DeviceId, string Label);
+    private sealed record VoiceOption(
+        string Locale,
+        string Gender,
+        string ProfileId,
+        string Label);
+    private sealed record LocaleLabel(string Code, string Label);
+}

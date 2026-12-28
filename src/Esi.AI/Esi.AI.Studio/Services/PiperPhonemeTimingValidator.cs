@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text.Json;
 using Esi.AI.Models;
 
@@ -66,6 +67,22 @@ internal static class PiperPhonemeTimingValidator
                 var start = ReadRequiredFiniteDouble(phonemeElement, "start_ms");
                 var end = ReadRequiredFiniteDouble(phonemeElement, "end_ms");
                 var duration = ReadRequiredFiniteDouble(phonemeElement, "duration_ms");
+                if (phoneme.Length == 1 &&
+                    CharUnicodeInfo.GetUnicodeCategory(phoneme[0]) is
+                        UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark)
+                {
+                    if (timings.Count > 0)
+                    {
+                        var previous = timings[^1];
+                        timings[^1] = new AudioChatPhonemeTiming(
+                            previous.Phoneme,
+                            phoneme == "\u0327" ? "ç" : previous.NormalizedIpa,
+                            previous.OffsetMilliseconds,
+                            previous.DurationMilliseconds + checked((int)Math.Ceiling(duration)));
+                        previousEnd = end;
+                    }
+                    continue;
+                }
                 if (start < 0 ||
                     end <= start ||
                     duration <= 0 ||

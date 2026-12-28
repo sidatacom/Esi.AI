@@ -9,12 +9,37 @@ public sealed record AudioChatStartRequest(
     Guid ChatId,
     string ModelPath,
     string Backend,
-    string? BackendVariantId = null);
+    string? BackendVariantId = null,
+    string? SystemPrompt = null,
+    string? VoiceProfileId = null,
+    string? VoiceGender = null,
+    string? DefaultLocale = null,
+    AudioChatSynthesisSettings? SynthesisSettings = null);
+
+/// <summary>Configures the complete Piper synthesis parameter set for one audio-chat session.</summary>
+/// <param name="SpeakerId">The optional speaker index for multi-speaker models.</param>
+/// <param name="LengthScale">The duration multiplier; values above one speak more slowly.</param>
+/// <param name="NoiseScale">The stochastic phoneme noise amount.</param>
+/// <param name="NoiseWScale">The stochastic duration noise amount.</param>
+/// <param name="NormalizeAudio">Whether synthesized audio is peak-normalized before encoding.</param>
+/// <param name="Volume">The post-synthesis linear volume multiplier.</param>
+/// <param name="SentenceSilence">Silence added between sentences in seconds.</param>
+public sealed record AudioChatSynthesisSettings(
+    int? SpeakerId = null,
+    double LengthScale = 1,
+    double NoiseScale = 0.5,
+    double NoiseWScale = 0.333,
+    bool NormalizeAudio = true,
+    double Volume = 1,
+    double SentenceSilence = 0);
 
 /// <summary>Contains one little-endian, signed 16-bit mono PCM microphone chunk.</summary>
 /// <param name="SessionId">The active audio-chat session.</param>
 /// <param name="Pcm16Mono">Audio sampled at the rate reported by the session.</param>
 public sealed record AudioChatAudioChunkRequest(Guid SessionId, byte[] Pcm16Mono);
+
+/// <summary>Requests a synthesized greeting for an already active audio-chat session.</summary>
+public sealed record AudioChatGreetingRequest(Guid SessionId, string Text, string? Locale = null);
 
 /// <summary>Describes the audio format and limits for an active session.</summary>
 public sealed record AudioChatSessionInfo(

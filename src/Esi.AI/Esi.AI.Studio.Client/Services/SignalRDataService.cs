@@ -356,6 +356,18 @@ public sealed class SignalRDataService : IDataService, IAudioChatClientService, 
             cancellationToken);
     }
 
+    public async Task AudioChat_GreetAsync(
+        AudioChatGreetingRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await EnsureConnectedAsync(cancellationToken);
+        await connection.InvokeAsync(
+            "AudioChat_Greet",
+            request,
+            cancellationToken);
+    }
+
     public async Task<AudioChatChunkReceipt> AudioChat_AudioChunkAsync(
         AudioChatAudioChunkRequest request,
         CancellationToken cancellationToken = default)

@@ -115,6 +115,17 @@ public sealed class AudioVoiceActivityDetector : IDisposable
     /// <summary>Returns a final utterance when the microphone stream ends.</summary>
     public byte[]? Flush() => isSpeaking ? CompleteUtterance() : null;
 
+    /// <summary>Discards any pending pre-roll or incomplete visitor utterance.</summary>
+    public void Reset()
+    {
+        utterance.SetLength(0);
+        preRoll.Clear();
+        preRollByteCount = 0;
+        silenceMilliseconds = 0;
+        speechMilliseconds = 0;
+        isSpeaking = false;
+    }
+
     /// <summary>Releases the buffered audio memory.</summary>
     public void Dispose() => utterance.Dispose();
 
@@ -133,12 +144,7 @@ public sealed class AudioVoiceActivityDetector : IDisposable
     private byte[]? CompleteUtterance()
     {
         var result = speechMilliseconds >= minimumSpeechMilliseconds ? utterance.ToArray() : null;
-        utterance.SetLength(0);
-        preRoll.Clear();
-        preRollByteCount = 0;
-        silenceMilliseconds = 0;
-        speechMilliseconds = 0;
-        isSpeaking = false;
+        Reset();
         return result;
     }
 

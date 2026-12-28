@@ -89,3 +89,11 @@ When adding a launch or lifecycle branch, add a focused unit test for its succes
 - After launch, verify the returned session ID and host readiness before opening or reloading a browser route.
 - Verify the route and behavior that motivated the session. An existing `/flow` error is not evidence about unrelated debug or MCP changes.
 - Stop the session at the end unless interactive follow-up is expected.
+
+## Browser Launch Safety
+
+- Never launch Microsoft Edge or Chromium with `--no-sandbox` for Studio validation.
+- `--no-sandbox` removes Chromium's security boundary and Edge displays an unsupported/Befehl-flagg warning banner.
+- For a visible browser check, use the normal sandboxed process.
+- The approved WebGL flags are `--enable-webgl`, `--enable-unsafe-swiftshader`, `--use-angle=swiftshader`, and `--ignore-gpu-blocklist` only when software WebGL is explicitly needed.
+- The approved RDP/microphone launch may use `--use-fake-ui-for-media-stream`, `--use-fake-device-for-media-stream`, and `--use-file-for-fake-audio-capture` only for a deliberate synthetic test. Never leave these flags on for real RDP/Microphone validation.

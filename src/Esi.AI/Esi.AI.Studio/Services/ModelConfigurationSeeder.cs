@@ -134,6 +134,7 @@ public sealed class ModelConfigurationSeeder(
     private static IReadOnlyList<ModelConfigurationSeed> CreateSeeds(string modelRoot)
     {
         var referenceLlama = Path.Combine(modelRoot, "reference", "llama", "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf");
+        var referenceLlamaCuda = ResolveReferenceLlamaCuda(modelRoot);
         var referenceOpenVino = Path.Combine(modelRoot, "reference", "openvino");
         var referenceVllm = Path.Combine(modelRoot, "reference", "vllm");
         var benchmarkQwen4Gguf = ResolveCompleteQwen4Gguf(modelRoot);
@@ -228,6 +229,22 @@ public sealed class ModelConfigurationSeeder(
         {
             Backend = "CUDA",
             Devices = ["CUDA0"]
+        };
+        var avatarLlamaCuda = llamaReferenceCuda with
+        {
+            ModelPath = referenceLlamaCuda,
+            GpuLayerCount = -1,
+            ContextSize = 8192,
+            Devices = ["CUDA0"],
+            AdvancedSettings = new LlamaAdvancedSettings(
+                BatchSize: 2048,
+                UBatchSize: 1024,
+                UseMemorymap: true,
+                FlashAttention: true,
+                NoKqvOffload: false,
+                OpOffload: true,
+                TypeK: "Q4_0",
+                TypeV: "Q4_0")
         };
         var openVinoReference = new OpenVinoLoadRequest(
             referenceOpenVino,
@@ -343,6 +360,7 @@ public sealed class ModelConfigurationSeeder(
             new(Guid.Parse("8f969e2c-7b20-467c-bb0e-5679aabc8d12"), "Reference", "Canonical LLama Vulkan reference profile", referenceLlama, ConfigurationBackend.Llama, "llama.vulkan", llamaReference, true),
             new(Guid.Parse("568fdedd-3250-435f-bc1a-7eb3d8f9e04e"), "Reference", "Canonical LLama SYCL reference profile", referenceLlama, ConfigurationBackend.Llama, "llama.sycl", llamaReferenceSycl),
             new(Guid.Parse("6e17d85b-2e91-4074-995f-28acca4a8fb1"), "Reference", "Canonical LLama CUDA12 reference profile", referenceLlama, ConfigurationBackend.Llama, "llama.cuda12", llamaReferenceCuda),
+            new(Guid.Parse("c1de9d0e-7c4c-4f36-a1f9-1c4c0d69a8f3"), "Avatar - Nemotron Nano 12B", "Low-latency NVIDIA Nemotron Nano 12B v2 CUDA12 reception profile with 8K context", referenceLlamaCuda, ConfigurationBackend.Llama, "llama.cuda12", avatarLlamaCuda),
             new(Guid.Parse("86062aed-0df9-4eb8-938d-63cf50003636"), "Reference", "Canonical OpenVINO reference profile", referenceOpenVino, ConfigurationBackend.OpenVino, "openvino", openVinoReference),
             new(Guid.Parse("b666178e-4654-4d97-a035-4bcbe14cbd40"), "Benchmark - Qwen4 - LLama Vulkan", "Canonical uncensored Qwen4 Vulkan benchmark profile at 128K context", benchmarkQwen4Gguf, ConfigurationBackend.Llama, "llama.vulkan", llamaBenchmarkVulkan),
             new(Guid.Parse("017c7a03-cf0f-4430-8518-f05691ffd5dc"), "Benchmark - Qwen4 - LLama SYCL", "Canonical uncensored Qwen4 SYCL benchmark profile at 128K context", benchmarkQwen4Gguf, ConfigurationBackend.Llama, "llama.sycl", llamaBenchmarkSycl),
@@ -380,6 +398,22 @@ public sealed class ModelConfigurationSeeder(
         }
 
         return candidates[0];
+    }
+
+    private static string ResolveReferenceLlamaCuda(string modelRoot)
+    {
+        var candidates = new[]
+        {
+            Path.Combine(
+                modelRoot,
+                "reference",
+                "llama",
+                "nvidia_NVIDIA-Nemotron-Nano-12B-v2-Q4_K_M.gguf"),
+            "/mnt/synology-backup/models/reference/llama/nvidia_NVIDIA-Nemotron-Nano-12B-v2-Q4_K_M.gguf",
+            "/home/llm/models/reference/llama/nvidia_NVIDIA-Nemotron-Nano-12B-v2-Q4_K_M.gguf"
+        };
+
+        return candidates.FirstOrDefault(File.Exists) ?? candidates[0];
     }
 
     private sealed record ModelConfigurationSeed(

@@ -7,6 +7,19 @@ public sealed class AudioChatOptions
 
     public string WhisperExecutablePath { get; set; } = "whisper-cli";
     public string WhisperModelPath { get; set; } = string.Empty;
+    public string WhisperVadModelPath { get; set; } = string.Empty;
+    public string WhisperVulkanDevice { get; set; } = string.Empty;
+    public bool WhisperUseVad { get; set; } = true;
+    public float WhisperVadThreshold { get; set; } = 0.5f;
+    public int WhisperVadMinimumSpeechMilliseconds { get; set; } = 180;
+    public int WhisperVadMinimumSilenceMilliseconds { get; set; } = 450;
+    public int WhisperVadSpeechPaddingMilliseconds { get; set; } = 120;
+    public int WhisperThreads { get; set; } = 8;
+    public int WhisperBeamSize { get; set; } = 5;
+    public int WhisperBestOf { get; set; } = 5;
+    public float WhisperEntropyThreshold { get; set; } = 2.4f;
+    public float WhisperLogProbabilityThreshold { get; set; } = -1.0f;
+    public float WhisperNoSpeechThreshold { get; set; } = 0.6f;
     public string PiperExecutablePath { get; set; } = "piper";
     public string PiperModelPath { get; set; } = string.Empty;
     public string DefaultLocale { get; set; } = "de-DE";
@@ -17,6 +30,7 @@ public sealed class AudioChatOptions
     public int VisemeAnalyzerThreadCount { get; set; } = 1;
     public int SampleRate { get; set; } = 16000;
     public int VoiceThresholdRms { get; set; } = 550;
+    public int BargeInThresholdRms { get; set; } = 2200;
     public int EndOfSpeechSilenceMilliseconds { get; set; } = 700;
     public int PreRollMilliseconds { get; set; } = 200;
     public int MinimumSpeechMilliseconds { get; set; } = 250;
@@ -43,6 +57,12 @@ public sealed class AudioChatPiperVoiceOptions
 
     /// <summary>Gets or sets the mapping profile version.</summary>
     public int MappingVersion { get; set; } = 1;
+    /// <summary>Gets or sets the BCP 47 locale owned by this voice profile.</summary>
+    public string Locale { get; set; } = string.Empty;
+    /// <summary>Gets or sets the presentation gender: female or male.</summary>
+    public string Gender { get; set; } = string.Empty;
+    /// <summary>Gets or sets the human-readable voice name.</summary>
+    public string DisplayName { get; set; } = string.Empty;
 }
 
 internal sealed record AudioRuntimeComponentStatus(bool IsReady, string? Issue);

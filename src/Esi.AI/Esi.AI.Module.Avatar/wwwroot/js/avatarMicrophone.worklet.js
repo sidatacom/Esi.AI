@@ -23,14 +23,23 @@ class AvatarMicrophoneProcessor extends AudioWorkletProcessor {
             if (pcmBytes <= this.maximumChunkBytes) {
                 const output = new ArrayBuffer(pcmBytes);
                 const pcm16 = new DataView(output);
+                let sumSquares = 0;
+                let peak = 0;
                 for (let sample = 0; sample < this.buffer.length; sample++) {
                     const value = Math.max(-1, Math.min(1, this.buffer[sample]));
+                    sumSquares += value * value;
+                    peak = Math.max(peak, Math.abs(value));
                     pcm16.setInt16(
                         sample * 2,
                         value < 0 ? value * 32768 : value * 32767,
                         true);
                 }
-                this.port.postMessage(output, [output]);
+                const rms = Math.sqrt(sumSquares / this.buffer.length);
+                this.port.postMessage({
+                    pcm: output,
+                    rms,
+                    peak
+                }, [output]);
             }
 
             this.offset = 0;

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Esi.AI.Models;
@@ -14,10 +15,15 @@ internal interface IAudioTranscriber
 internal interface IAudioSpeechSynthesizer
 {
     AudioRuntimeComponentStatus GetStatus();
-    AudioChatLanguageProfile ResolveLanguage(string detectedLanguage);
+    AudioChatLanguageProfile ResolveLanguage(
+        string detectedLanguage,
+        string? voiceProfileId = null,
+        string? voiceGender = null);
     Task<AudioSpeechSynthesisResult> SynthesizeAsync(
         string text,
         string locale,
+        string? voiceProfileId,
+        AudioChatSynthesisSettings? synthesisSettings,
         CancellationToken cancellationToken);
 }
 
@@ -41,6 +47,11 @@ internal sealed class WhisperCppTranscriber(
         var model = AudioRuntimePathResolver.ResolveModel(options.Value.WhisperModelPath, environment.ContentRootPath);
         if (model is null)
             return new(false, "The Whisper model file was not found. Configure AudioChat:WhisperModelPath.");
+        if (options.Value.WhisperUseVad &&
+            AudioRuntimePathResolver.ResolveModel(
+                options.Value.WhisperVadModelPath,
+                environment.ContentRootPath) is null)
+            return new(false, "The Whisper VAD model file was not found. Configure AudioChat:WhisperVadModelPath.");
 
         if (Path.GetFileName(model).Contains(".en.", StringComparison.OrdinalIgnoreCase))
             return new(false, "Avatar audio chat requires a multilingual Whisper model, not an English-only .en model.");
@@ -72,12 +83,44 @@ internal sealed class WhisperCppTranscriber(
             await File.WriteAllBytesAsync(inputPath, wave, cancellationToken).ConfigureAwait(false);
 
             var startInfo = CreateProcessStartInfo(executable);
+            if (!string.IsNullOrWhiteSpace(options.Value.WhisperVulkanDevice))
+                startInfo.Environment["GGML_VK_VISIBLE_DEVICES"] = options.Value.WhisperVulkanDevice;
             startInfo.ArgumentList.Add("-m");
             startInfo.ArgumentList.Add(model);
             startInfo.ArgumentList.Add("-f");
             startInfo.ArgumentList.Add(inputPath);
             startInfo.ArgumentList.Add("-l");
             startInfo.ArgumentList.Add("auto");
+            startInfo.ArgumentList.Add("-t");
+            startInfo.ArgumentList.Add(options.Value.WhisperThreads.ToString(CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("-bs");
+            startInfo.ArgumentList.Add(options.Value.WhisperBeamSize.ToString(CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("-bo");
+            startInfo.ArgumentList.Add(options.Value.WhisperBestOf.ToString(CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("-et");
+            startInfo.ArgumentList.Add(options.Value.WhisperEntropyThreshold.ToString("R", CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("-lpt");
+            startInfo.ArgumentList.Add(options.Value.WhisperLogProbabilityThreshold.ToString("R", CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("-nth");
+            startInfo.ArgumentList.Add(options.Value.WhisperNoSpeechThreshold.ToString("R", CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("-sns");
+            if (options.Value.WhisperUseVad)
+            {
+                var vadModel = AudioRuntimePathResolver.ResolveModel(
+                    options.Value.WhisperVadModelPath,
+                    environment.ContentRootPath)!;
+                startInfo.ArgumentList.Add("--vad");
+                startInfo.ArgumentList.Add("-vm");
+                startInfo.ArgumentList.Add(vadModel);
+                startInfo.ArgumentList.Add("-vt");
+                startInfo.ArgumentList.Add(options.Value.WhisperVadThreshold.ToString("R", CultureInfo.InvariantCulture));
+                startInfo.ArgumentList.Add("-vspd");
+                startInfo.ArgumentList.Add(options.Value.WhisperVadMinimumSpeechMilliseconds.ToString(CultureInfo.InvariantCulture));
+                startInfo.ArgumentList.Add("-vsd");
+                startInfo.ArgumentList.Add(options.Value.WhisperVadMinimumSilenceMilliseconds.ToString(CultureInfo.InvariantCulture));
+                startInfo.ArgumentList.Add("-vp");
+                startInfo.ArgumentList.Add(options.Value.WhisperVadSpeechPaddingMilliseconds.ToString(CultureInfo.InvariantCulture));
+            }
             startInfo.ArgumentList.Add("-otxt");
             startInfo.ArgumentList.Add("-oj");
             startInfo.ArgumentList.Add("-of");
@@ -215,40 +258,118 @@ internal sealed class PiperTtsSynthesizer(
         }
     }
 
-    public AudioChatLanguageProfile ResolveLanguage(string detectedLanguage)
+    public AudioChatLanguageProfile ResolveLanguage(
+        string detectedLanguage,
+        string? voiceProfileId = null,
+        string? voiceGender = null)
     {
         if (string.IsNullOrWhiteSpace(detectedLanguage))
             throw new InvalidOperationException("A detected language is required for TTS selection.");
 
-        var language = detectedLanguage.Trim();
-        var matches = GetConfiguredProfiles()
-            .Where(profile =>
-                string.Equals(profile.Key, language, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(
-                    profile.Key.Split('-', 2)[0],
-                    language.Split('-', 2)[0],
-                    StringComparison.OrdinalIgnoreCase))
+        var language = detectedLanguage.Trim().ToLowerInvariant();
+        var configuredProfiles = GetConfiguredProfiles();
+        var targetLocale = language switch
+        {
+            "de" or "de-de" => "de-DE",
+            "en" or "en-us" => "en-US",
+            "en-gb" => "en-GB",
+            "nl" or "nl-nl" => "nl-NL",
+            "da" or "da-dk" => "da-DK",
+            "no" or "no-no" => "no-NO",
+            "sv" or "sv-se" => "sv-SE",
+            "is" or "is-is" => "is-IS",
+            "fr" or "fr-fr" => "fr-FR",
+            "es" or "es-es" => "es-ES",
+            "ca" or "ca-es" => "ca-ES",
+            "pt" or "pt-pt" => "pt-PT",
+            "it" or "it-it" => "it-IT",
+            "ro" or "ro-ro" => "ro-RO",
+            "pl" or "pl-pl" => "pl-PL",
+            "cs" or "cs-cz" => "cs-CZ",
+            "sk" or "sk-sk" => "sk-SK",
+            "sl" or "sl-si" => "sl-SI",
+            "hr" or "hr-hr" => "hr-HR",
+            "sr" or "sr-rs" => "sr-RS",
+            "bg" or "bg-bg" => "bg-BG",
+            "ru" or "ru-ru" => "ru-RU",
+            "uk" or "uk-ua" => "uk-UA",
+            "fi" or "fi-fi" => "fi-FI",
+            "hu" or "hu-hu" => "hu-HU",
+            "el" or "el-gr" => "el-GR",
+            "tr" or "tr-tr" => "tr-TR",
+            _ => language.Replace('_', '-')
+        };
+
+        AudioChatPiperVoiceOptions? requestedProfile = null;
+        if (!string.IsNullOrWhiteSpace(voiceProfileId))
+        {
+            requestedProfile = configuredProfiles
+                .Select(profile => profile.Value)
+                .FirstOrDefault(profile =>
+                    string.Equals(profile.VoiceProfileId, voiceProfileId, StringComparison.OrdinalIgnoreCase));
+        }
+        if (requestedProfile is not null &&
+            !string.IsNullOrWhiteSpace(requestedProfile.Locale) &&
+            string.Equals(
+                requestedProfile.Locale.Split('-', 2)[0],
+                targetLocale.Split('-', 2)[0],
+                StringComparison.OrdinalIgnoreCase))
+        {
+            targetLocale = requestedProfile.Locale;
+        }
+
+        var matches = configuredProfiles
+            .Where(profile => string.Equals(
+                string.IsNullOrWhiteSpace(profile.Value.Locale) ? profile.Key : profile.Value.Locale,
+                targetLocale,
+                StringComparison.OrdinalIgnoreCase))
             .ToArray();
         if (matches.Length == 0)
         {
-            throw new InvalidOperationException(
-                $"No Piper voice profile is configured for detected language '{language}'.");
+            var languagePrefix = targetLocale.Split('-', 2)[0];
+            matches = configuredProfiles
+                .Where(profile =>
+                {
+                    var locale = string.IsNullOrWhiteSpace(profile.Value.Locale)
+                        ? profile.Key
+                        : profile.Value.Locale;
+                    return string.Equals(locale.Split('-', 2)[0], languagePrefix, StringComparison.OrdinalIgnoreCase);
+                })
+                .ToArray();
         }
-        if (matches.Length > 1)
-        {
+        if (matches.Length == 0)
             throw new InvalidOperationException(
-                $"Detected language '{language}' maps to multiple Piper voice profiles: {string.Join(", ", matches.Select(match => match.Key))}.");
+                $"No Piper voice profile is configured for detected language '{detectedLanguage}'.");
+
+        var effectiveGender = voiceGender;
+        if (string.IsNullOrWhiteSpace(effectiveGender) &&
+            requestedProfile is not null &&
+            !string.IsNullOrWhiteSpace(requestedProfile.Gender))
+            effectiveGender = requestedProfile.Gender;
+        if (!string.IsNullOrWhiteSpace(effectiveGender))
+        {
+            var genderMatches = matches.Where(match =>
+                string.Equals(match.Value.Gender, effectiveGender, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            if (genderMatches.Length > 0)
+                matches = genderMatches;
+        }
+        if (!string.IsNullOrWhiteSpace(voiceProfileId))
+        {
+            var explicitProfile = matches.FirstOrDefault(match =>
+                string.Equals(match.Value.VoiceProfileId, voiceProfileId, StringComparison.OrdinalIgnoreCase));
+            if (explicitProfile.Value is not null)
+                matches = [explicitProfile];
         }
 
-        var (locale, voice) = matches[0];
+        var (localeKey, voice) = matches[0];
+        var locale = string.IsNullOrWhiteSpace(voice.Locale) ? localeKey : voice.Locale;
         var model = AudioRuntimePathResolver.ResolveModel(
             voice.ModelPath,
             environment.ContentRootPath);
         if (model is null)
-        {
             throw new InvalidOperationException(
                 $"The Piper voice model for locale '{locale}' was not found at '{voice.ModelPath}'.");
-        }
 
         return new AudioChatLanguageProfile(
             locale,
@@ -263,6 +384,8 @@ internal sealed class PiperTtsSynthesizer(
     public async Task<AudioSpeechSynthesisResult> SynthesizeAsync(
         string text,
         string locale,
+        string? voiceProfileId,
+        AudioChatSynthesisSettings? synthesisSettings,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
@@ -271,9 +394,16 @@ internal sealed class PiperTtsSynthesizer(
             throw new InvalidOperationException(status.Issue);
 
         var executable = AudioRuntimePathResolver.ResolveExecutable(options.Value.PiperExecutablePath, environment.ContentRootPath)!;
-        var voice = GetConfiguredProfiles()
-            .Single(item => string.Equals(item.Key, locale, StringComparison.OrdinalIgnoreCase))
-            .Value;
+        var configuredProfiles = GetConfiguredProfiles();
+        var voice = string.IsNullOrWhiteSpace(voiceProfileId)
+            ? configuredProfiles.Single(item =>
+                string.Equals(item.Key, locale, StringComparison.OrdinalIgnoreCase)).Value
+            : configuredProfiles
+                .Where(item => string.Equals(item.Value.VoiceProfileId, voiceProfileId, StringComparison.OrdinalIgnoreCase))
+                .Select(item => item.Value)
+                .SingleOrDefault()
+            ?? throw new InvalidOperationException(
+                $"The Piper voice profile '{voiceProfileId}' is not configured.");
         var model = AudioRuntimePathResolver.ResolveModel(
             voice.ModelPath,
             environment.ContentRootPath)
@@ -302,6 +432,24 @@ internal sealed class PiperTtsSynthesizer(
             startInfo.ArgumentList.Add(timingPath);
             startInfo.ArgumentList.Add("--timing-format");
             startInfo.ArgumentList.Add("json");
+            var settings = synthesisSettings ?? new AudioChatSynthesisSettings();
+            if (settings.SpeakerId is int speakerId)
+            {
+                startInfo.ArgumentList.Add("--speaker-id");
+                startInfo.ArgumentList.Add(speakerId.ToString(CultureInfo.InvariantCulture));
+            }
+            startInfo.ArgumentList.Add("--length-scale");
+            startInfo.ArgumentList.Add(settings.LengthScale.ToString("R", CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("--noise-scale");
+            startInfo.ArgumentList.Add(settings.NoiseScale.ToString("R", CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("--noise-w-scale");
+            startInfo.ArgumentList.Add(settings.NoiseWScale.ToString("R", CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("--normalize-audio");
+            startInfo.ArgumentList.Add(settings.NormalizeAudio ? "true" : "false");
+            startInfo.ArgumentList.Add("--volume");
+            startInfo.ArgumentList.Add(settings.Volume.ToString("R", CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add("--sentence-silence");
+            startInfo.ArgumentList.Add(settings.SentenceSilence.ToString("R", CultureInfo.InvariantCulture));
 
             var result = await AudioProcessRunner.RunAsync(startInfo, text, cancellationToken).ConfigureAwait(false);
             if (result.ExitCode != 0)

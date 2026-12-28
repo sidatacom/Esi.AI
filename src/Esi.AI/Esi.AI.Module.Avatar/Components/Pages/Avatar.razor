@@ -1,11 +1,10 @@
 @page "/appterminal/avatar"
 @rendermode InteractiveWebAssembly
-@using Esi.AI.Module.Avatar
 @using Esi.AI.Models
 @using Esi.AI.Studio.Contracts
 @using static Microsoft.AspNetCore.Components.Web.RenderMode
 @using Microsoft.Extensions.Localization
-@namespace Esi.AI.Studio.Client.Pages
+@namespace Esi.AI.Module.Avatar
 @implements IAsyncDisposable
 
 @inject IDataService DataService
@@ -56,6 +55,27 @@
                     @Localizer["Avatar_Status_Ready"]
                 }
             </p>
+
+            <div class="avatar-microphone-monitor"
+                 role="meter"
+                 aria-label="Live-Mikrofonpegel"
+                 aria-valuemin="0"
+                 aria-valuemax="100"
+                 aria-valuenow="@(_microphoneLevelPercent)"
+                 aria-valuetext="@MicrophoneLevelText">
+                <div class="avatar-microphone-monitor-header">
+                    <span class="avatar-microphone-dot @(_microphoneActive ? "is-active" : null)"></span>
+                    <strong>@(_microphoneActive ? "Mikrofon aktiv" : "Mikrofon aus")</strong>
+                    <span>@MicrophoneChunkText</span>
+                </div>
+                <div class="avatar-microphone-meter">
+                    <div class="avatar-microphone-meter-fill" style="width:@(_microphoneLevelPercent)%"></div>
+                </div>
+                <div class="avatar-microphone-metrics">
+                    <span>RMS @_microphoneLevelPercent%</span>
+                    <span>Peak @_microphonePeakPercent%</span>
+                </div>
+            </div>
 
             <button class="btn btn-outline-primary avatar-greeting-button"
                     type="button"
@@ -108,6 +128,15 @@
     private bool _isStarting;
     private bool _isSpeaking;
     private bool _isThinking;
+    private bool _microphoneActive;
+    private int _microphoneLevelPercent;
+    private int _microphonePeakPercent;
+    private int _microphoneChunkCount;
+
+    private string MicrophoneChunkText => _microphoneChunkCount == 0
+        ? "warte auf Audio"
+        : $"{_microphoneChunkCount} PCM-Chunks empfangen";
+    private string MicrophoneLevelText => $"RMS {_microphoneLevelPercent} Prozent, Peak {_microphonePeakPercent} Prozent";
 
     protected override void OnInitialized()
     {
@@ -138,6 +167,15 @@
         {
             try
             {
+                _microphoneModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                    "import",
+                    "./_content/Esi.AI.Module.Avatar/js/avatarMicrophone.js");
+                var preferredModelUrl = await _microphoneModule.InvokeAsync<string>(
+                    "getPreferredAvatarModelUrl");
+                if (!string.IsNullOrWhiteSpace(preferredModelUrl))
+                {
+                    modelUrl = preferredModelUrl;
+                }
                 _avatarSceneModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
                     "import",
                     "./_content/Esi.AI.Module.Avatar/js/avatar-runtime/avatarScene.js");
@@ -145,9 +183,6 @@
                     "initialize",
                     "avatar-canvas",
                     modelUrl);
-                _microphoneModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
-                    "import",
-                    "./_content/Esi.AI.Module.Avatar/js/avatarMicrophone.js");
             }
             catch (JSException exception)
             {
@@ -173,38 +208,110 @@
             var readiness = await AudioChatClient.AudioChat_ReadinessAsync();
             if (!readiness.IsReady)
                 throw new InvalidOperationException(readiness.WhisperIssue ?? readiness.PiperIssue ?? readiness.ConfigurationIssue);
+            if (_microphoneModule is null)
+                throw new InvalidOperationException("The avatar microphone module is not initialized.");
 
             var loaded = await DataService.LoadedModel_ReadAsync();
-            if (!loaded.IsModelLoaded || string.IsNullOrWhiteSpace(loaded.ModelPath))
+            var preferredConfigurationIdText = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredModelConfigurationId") ?? string.Empty;
+            if (Guid.TryParse(preferredConfigurationIdText, out var preferredConfigurationId))
             {
-                var modelIdText = ConfigurationRoot["Avatar:ModelId"];
+                var configuration = await DataService.ModelConfiguration_ReadAsync(
+                    preferredConfigurationId)
+                    ?? throw new InvalidOperationException(
+                        "Die gespeicherte Avatar-LLM-Konfiguration wurde nicht gefunden.");
+                var isSelectedConfigurationLoaded = loaded.LoadedModels.Any(model =>
+                    string.Equals(
+                        model.ModelPath,
+                        configuration.ModelPath,
+                        StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(
+                        model.BackendVariantId,
+                        configuration.BackendVariantId,
+                        StringComparison.OrdinalIgnoreCase));
+                if (!isSelectedConfigurationLoaded)
+                {
+                    var models = await DataService.Model_ReadAsync();
+                    var model = models.SingleOrDefault(item =>
+                        string.Equals(
+                            item.Path,
+                            configuration.ModelPath,
+                            StringComparison.OrdinalIgnoreCase))
+                        ?? throw new InvalidOperationException(
+                            "Für die gespeicherte Avatar-LLM-Konfiguration wurde kein Studio-Modell gefunden.");
+                    loaded = await DataService.LoadConfiguredModelAsync(
+                        new ApplicationModelLoadRequest(model.Id, configuration.Id));
+                }
+            }
+            else if (!loaded.IsModelLoaded || string.IsNullOrWhiteSpace(loaded.ModelPath))
+            {
                 var configurationIdText = ConfigurationRoot["Avatar:ConfigurationId"];
-                if (!Guid.TryParse(modelIdText, out var modelId) ||
-                    !Guid.TryParse(configurationIdText, out var configurationId))
+                if (!Guid.TryParse(configurationIdText, out var configurationId))
                 {
                     throw new InvalidOperationException(
-                        "No Studio model is loaded and Avatar:ModelId/Avatar:ConfigurationId are not configured.");
+                        "No Studio model is loaded and Avatar:ConfigurationId is not configured.");
                 }
 
+                var configuration = await DataService.ModelConfiguration_ReadAsync(configurationId)
+                    ?? throw new InvalidOperationException(
+                        "Die konfigurierte Avatar-LLM-Konfiguration wurde nicht gefunden.");
+                var models = await DataService.Model_ReadAsync();
+                var model = models.SingleOrDefault(item =>
+                    string.Equals(
+                        item.Path,
+                        configuration.ModelPath,
+                        StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException(
+                        "Für die konfigurierte Avatar-LLM-Konfiguration wurde kein Studio-Modell gefunden.");
                 loaded = await DataService.LoadConfiguredModelAsync(
-                    new ApplicationModelLoadRequest(modelId, configurationId));
+                    new ApplicationModelLoadRequest(model.Id, configuration.Id));
                 if (!loaded.IsModelLoaded || string.IsNullOrWhiteSpace(loaded.ModelPath))
                     throw new InvalidOperationException("The configured Studio avatar model could not be loaded.");
             }
+            if (!loaded.IsModelLoaded ||
+                string.IsNullOrWhiteSpace(loaded.ModelPath) ||
+                string.IsNullOrWhiteSpace(loaded.Backend))
+                throw new InvalidOperationException("The selected Studio avatar model is not loaded.");
 
             _chat = await DataService.Chat_CreateAsync(new CreateChatRequest("Avatar reception"));
+            var voiceProfileId = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredVoiceProfileId") ?? string.Empty;
+            var systemPrompt = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredSystemPrompt") ?? string.Empty;
+            var voiceGender = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredVoiceGender") ?? string.Empty;
+            var defaultLocale = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredDefaultLocale") ?? "de-DE";
+            var synthesisSettings = await _microphoneModule.InvokeAsync<AudioChatSynthesisSettings>(
+                "getPreferredSynthesisSettings");
             _session = await AudioChatClient.AudioChat_StartAsync(new AudioChatStartRequest(
                 _chat.Id,
                 loaded.ModelPath,
                 loaded.Backend,
-                loaded.BackendVariantId));
+                loaded.BackendVariantId,
+                SystemPrompt: systemPrompt,
+                VoiceProfileId: voiceProfileId,
+                VoiceGender: voiceGender,
+                DefaultLocale: defaultLocale,
+                SynthesisSettings: synthesisSettings));
+            _microphoneActive = true;
+            _microphoneChunkCount = 0;
+            _microphoneLevelPercent = 0;
+            _microphonePeakPercent = 0;
             _dotNetReference = DotNetObjectReference.Create(this);
             await unlockAudioTask;
+            var microphoneDeviceId = await _microphoneModule.InvokeAsync<string>(
+                "getPreferredMicrophoneDeviceId") ?? string.Empty;
+            await AudioChatClient.AudioChat_GreetAsync(
+                new AudioChatGreetingRequest(
+                    _session.SessionId,
+                    Localizer["Avatar_Greeting"]));
             await _microphoneModule!.InvokeVoidAsync(
                 "start",
                 _session.SampleRate,
                 _session.MaximumChunkBytes,
-                _dotNetReference);
+                _dotNetReference,
+                microphoneDeviceId);
         }
         catch (InvalidOperationException exception)
         {
@@ -229,13 +336,45 @@
         if (_session is null)
             return;
 
-        await AudioChatClient.AudioChat_AudioChunkAsync(
+        _microphoneActive = true;
+        _microphoneChunkCount++;
+        var receipt = await AudioChatClient.AudioChat_AudioChunkAsync(
             new AudioChatAudioChunkRequest(_session.SessionId, pcm));
+        if (!receipt.Accepted)
+        {
+            if (string.Equals(
+                receipt.Reason,
+                "The audio-chat session is inactive or has ended.",
+                StringComparison.Ordinal))
+            {
+                if (_microphoneModule is not null && _dotNetReference is not null)
+                    await _microphoneModule.InvokeVoidAsync("stop", _dotNetReference);
+                _session = null;
+                _microphoneActive = false;
+                _errorMessage = "Die Empfangssitzung wurde beendet. Starten Sie den Empfang erneut.";
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+
+            await OnMicrophoneErrorAsync(
+                receipt.Reason ?? "The audio-chat session rejected the microphone chunk.");
+            return;
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnMicrophoneLevelAsync(double rms, double peak)
+    {
+        _microphoneLevelPercent = Math.Clamp((int)Math.Round(rms * 100d), 0, 100);
+        _microphonePeakPercent = Math.Clamp((int)Math.Round(peak * 100d), 0, 100);
+        await InvokeAsync(StateHasChanged);
     }
 
     [JSInvokable]
     public async Task OnMicrophoneErrorAsync(string message)
     {
+        _microphoneActive = false;
         _errorMessage = message;
         if (_session is not null)
         {
@@ -245,14 +384,19 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private Task HandleStateAsync(AudioChatStateUpdate update)
+    private async Task HandleStateAsync(AudioChatStateUpdate update)
     {
         if (_session?.SessionId != update.SessionId)
-            return Task.CompletedTask;
+            return;
 
         _isSpeaking = update.State is "speaking" or "awaiting-playback";
         _isThinking = update.State is "transcribing" or "responding";
-        return InvokeAsync(StateHasChanged);
+        if (_microphoneModule is not null && _dotNetReference is not null)
+            await _microphoneModule.InvokeVoidAsync(
+                "setMuted",
+                _dotNetReference,
+                _isSpeaking);
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task HandleTranscriptAsync(AudioChatTranscriptUpdate update)
@@ -292,7 +436,7 @@
                 chunk.Data,
                 chunk.AudioDurationMilliseconds,
                 chunk.VisemeFrames,
-                chunk.TurnId.GetHashCode() is var value && value > 0 ? value : 1);
+                chunk.LanguageGeneration);
             if (_playbackQueue.TryGetValue(chunk.TurnId, out var queue))
                 _playbackQueue[chunk.TurnId] = (queue.LastSequence, chunk.Sequence);
             else
@@ -381,8 +525,14 @@
         AudioChatClient.AudioChat_Error -= HandleAudioErrorAsync;
         if (_microphoneModule is not null && _dotNetReference is not null)
         {
-            await _microphoneModule.InvokeVoidAsync("stop", _dotNetReference);
-            await _microphoneModule.DisposeAsync();
+            try
+            {
+                await _microphoneModule.InvokeVoidAsync("stop", _dotNetReference);
+                await _microphoneModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
         }
         if (_session is not null)
             await AudioChatClient.AudioChat_StopAsync(_session.SessionId);

@@ -160,6 +160,10 @@ export function renderWhileSpeaking(state, time) {
     state.renderer.render(state.scene, state.camera);
 }
 
+export function isPlaybackGenerationCurrent(lastGeneration, generation) {
+    return generation >= lastGeneration;
+}
+
 function createNeutralWeights() {
     const weights = new Array(visemeIds.length).fill(0);
     weights[0] = 1;
@@ -345,7 +349,7 @@ export async function playAudioWithVisemes(
     if (!(Number.isSafeInteger(generation) && generation > 0)) {
         throw new Error("The audio generation must be a positive integer.");
     }
-    if (generation < state.lastGeneration) {
+    if (!isPlaybackGenerationCurrent(state.lastGeneration, generation)) {
         return false;
     }
 

@@ -309,6 +309,9 @@ public sealed class DataHub(
     public Task<AudioChatSessionInfo> AudioChat_Start(AudioChatStartRequest request) =>
         audioChatService.StartAsync(Context.ConnectionId, request, Context.ConnectionAborted);
 
+    public Task AudioChat_Greet(AudioChatGreetingRequest request) =>
+        audioChatService.GreetAsync(Context.ConnectionId, request, Context.ConnectionAborted);
+
     public Task<AudioChatChunkReceipt> AudioChat_AudioChunk(AudioChatAudioChunkRequest request) =>
         audioChatService.WriteAudioAsync(Context.ConnectionId, request, Context.ConnectionAborted);
 

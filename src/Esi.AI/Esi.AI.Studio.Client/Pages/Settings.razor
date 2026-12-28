@@ -5,6 +5,7 @@
 @using Esi.AI.Studio.Client.State
 @using Esi.AI.Studio.Client.Services
 @using Esi.AI.Studio.Contracts
+@using Esi.AI.Module.Avatar
 @inject IDataService DataService
 @inject IApplicationSettingsEvents ApplicationSettingsEvents
 @inject IVulkanLogEvents VulkanLogEvents
@@ -26,6 +27,7 @@
     <nav class="settings-tabs" role="tablist" aria-label="Settings tabs">
         <button id="general-tab" class="settings-tab @(activeTab == "general" ? "is-active" : "")" type="button" role="tab" aria-selected="@(activeTab == "general")" aria-controls="general-panel" @onclick="SelectGeneralTab">General</button>
         <button id="runtime-log-tab" class="settings-tab @(activeTab == "runtime-log" ? "is-active" : "")" type="button" role="tab" aria-selected="@(activeTab == "runtime-log")" aria-controls="runtime-log-panel" @onclick="SelectRuntimeLogTabAsync">Runtime log</button>
+        <button id="avatar-tab" class="settings-tab @(activeTab == "avatar" ? "is-active" : "")" type="button" role="tab" aria-selected="@(activeTab == "avatar")" aria-controls="avatar-panel" @onclick="SelectAvatarTab">Avatar</button>
     </nav>
 
     @if (activeTab == "general")
@@ -111,7 +113,7 @@
             </section>
         </div>
     }
-    else
+    @if (activeTab == "runtime-log")
     {
         <section id="runtime-log-panel" role="tabpanel" aria-labelledby="runtime-log-tab" class="settings-panel runtime-log-panel">
             <div class="section-heading">
@@ -141,6 +143,18 @@
                 <p class="settings-note">No Vulkan runtime output has been captured.</p>
             }
             <textarea class="runtime-log-output" rows="20" readonly aria-label="Vulkan device discovery output">@(CurrentVulkanLog?.LoadLog ?? string.Empty)</textarea>
+        </section>
+    }
+    @if (activeTab == "avatar")
+    {
+        <section id="avatar-panel" role="tabpanel" aria-labelledby="avatar-tab" class="settings-panel">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">AVATAR MODULE</p>
+                    <h2>Mikrofon</h2>
+                </div>
+            </div>
+            <AvatarSettings />
         </section>
     }
 </div>
@@ -207,6 +221,7 @@
     }
 
     private void SelectGeneralTab() => activeTab = "general";
+    private void SelectAvatarTab() => activeTab = "avatar";
 
     private async Task SelectRuntimeLogTabAsync()
     {

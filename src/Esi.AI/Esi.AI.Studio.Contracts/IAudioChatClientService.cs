@@ -45,6 +45,11 @@ public interface IAudioChatClientService
         AudioChatStartRequest request,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Synthesizes the initial receptionist greeting after the client session is active.</summary>
+    Task AudioChat_GreetAsync(
+        AudioChatGreetingRequest request,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Writes one microphone PCM16 chunk to the active session.</summary>
     /// <param name="request">The session and PCM16 payload.</param>
     /// <param name="cancellationToken">A token that cancels the operation.</param>
