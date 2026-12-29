@@ -36,6 +36,12 @@ internal sealed class ServerAudioChatClientService : IAudioChatClientService
         remove { }
     }
 
+    event Func<AudioChatVisemeUpdate, Task>? IAudioChatClientService.AudioChat_VisemeUpdate
+    {
+        add { }
+        remove { }
+    }
+
     event Func<AudioChatPlaybackReady, Task>? IAudioChatClientService.AudioChat_PlaybackReady
     {
         add { }

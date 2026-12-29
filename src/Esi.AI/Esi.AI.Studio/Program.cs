@@ -44,10 +44,7 @@ builder.WebHost.UseStaticWebAssets();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents(options =>
-    {
-        options.RootComponents.RegisterCustomElsaStudioElements();
-    })
+    .AddInteractiveServerComponents()
     .AddInteractiveWebAssemblyComponents()
     .AddAuthenticationStateSerialization();
 builder.Services.AddFluentUIComponents();
@@ -162,11 +159,21 @@ builder.Services.AddSingleton<IAudioTranscriber>(services =>
         services.GetRequiredService<IOptions<AudioChatOptions>>(),
         services.GetRequiredService<IHostEnvironment>(),
         services.GetRequiredService<ILogger<WhisperCppTranscriber>>()));
-builder.Services.AddSingleton<IAudioSpeechSynthesizer>(services =>
-    new PiperTtsSynthesizer(
+builder.Services.AddSingleton<IAudioVisemeAnalyzer>(services =>
+    new RhubarbLipSyncVisemeAnalyzer(
         services.GetRequiredService<IOptions<AudioChatOptions>>(),
         services.GetRequiredService<IHostEnvironment>(),
-        services.GetRequiredService<ILogger<PiperTtsSynthesizer>>()));
+        services.GetRequiredService<ILogger<RhubarbLipSyncVisemeAnalyzer>>()));
+builder.Services.AddSingleton<SupertonicTtsSynthesizer>(services =>
+    new SupertonicTtsSynthesizer(
+        services.GetRequiredService<IOptions<AudioChatOptions>>(),
+        services.GetRequiredService<IHostEnvironment>(),
+        services.GetRequiredService<IAudioVisemeAnalyzer>(),
+        services.GetRequiredService<ILogger<SupertonicTtsSynthesizer>>()));
+builder.Services.AddSingleton<IAudioSpeechSynthesizer>(
+    services => services.GetRequiredService<SupertonicTtsSynthesizer>());
+builder.Services.AddHostedService(
+    services => services.GetRequiredService<SupertonicTtsSynthesizer>());
 builder.Services.AddSingleton<IAudioChatService>(services =>
     new AudioChatService(
         services.GetRequiredService<IOptions<AudioChatOptions>>(),
@@ -289,7 +296,7 @@ applicationLifetime.ApplicationStarted.Register(() =>
 {
     var addresses = app.Services.GetRequiredService<IServer>()
         .Features.Get<IServerAddressesFeature>()?.Addresses ?? app.Urls;
-    var urls = string.Join(';', addresses);
+    var urls = string.Join(" ; ", addresses);
     Console.WriteLine($"Now ready on: {urls}");
 });
 

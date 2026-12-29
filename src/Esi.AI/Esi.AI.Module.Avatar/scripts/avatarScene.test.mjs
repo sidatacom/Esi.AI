@@ -3,8 +3,10 @@ import test from "node:test";
 import {
     applyVisemeWeights,
     calculateVisemeWeightsAtTime,
+    findIdleClip,
     findVisemeMorphs,
     isPlaybackGenerationCurrent,
+    replacePlaybackFrames,
     renderWhileSpeaking
 } from "./avatarScene.js";
 
@@ -159,6 +161,38 @@ test("isPlaybackGenerationCurrent_ConsecutiveTurnsInSameLanguage_ReturnsTrue", (
 
 test("isPlaybackGenerationCurrent_OlderLanguageGeneration_ReturnsFalse", () => {
     assert.equal(isPlaybackGenerationCurrent(2, 1), false);
+});
+
+test("replacePlaybackFrames replaces a neutral timeline during playback", () => {
+    const state = {
+        playback: {
+            frames: [{
+                offsetMilliseconds: 0,
+                durationMilliseconds: 100,
+                weights: [1, ...new Array(14).fill(0)]
+            }]
+        }
+    };
+    const replacement = [{
+        offsetMilliseconds: 0,
+        durationMilliseconds: 100,
+        weights: [0, 1, ...new Array(13).fill(0)]
+    }];
+
+    assert.equal(replacePlaybackFrames(state, replacement), true);
+    assert.equal(state.playback.frames[0].weights[1], 1);
+});
+
+test("findIdleClip accepts only a valid embedded idle animation", () => {
+    const invalid = [
+        { name: "idle", duration: 0, tracks: [{}] },
+        { name: "walk", duration: 1, tracks: [{}] },
+        { name: "idle", duration: 1, tracks: [] }
+    ];
+    const valid = { name: "idle", duration: 15.5, tracks: [{}, {}] };
+
+    assert.equal(findIdleClip(invalid), null);
+    assert.equal(findIdleClip([...invalid, valid]), valid);
 });
 
 test("renderWhileSpeaking applies frames from AudioContext time", () => {

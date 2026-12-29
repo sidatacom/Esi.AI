@@ -132,6 +132,25 @@ public sealed class OculusVisemeMapperTests
     }
 
     [TestMethod]
+    public void CreateFramesFromCues_WithRhubarbTimeline_CoversAudioAndMapsOculusChannels()
+    {
+        var cues = new[]
+        {
+            new AudioChatVisemeCue(10, 40, AudioChatVisemeIds.TeethOnLowerLip, 1),
+            new AudioChatVisemeCue(50, 25, AudioChatVisemeIds.WideOpen, 1)
+        };
+
+        var frames = OculusVisemeMapper.CreateFramesFromCues(cues, 100);
+
+        Assert.AreEqual(4, frames.Count);
+        Assert.AreEqual(1f, frames[0].Weights[0]);
+        Assert.AreEqual(1f, frames[1].Weights[2]);
+        Assert.AreEqual(1f, frames[2].Weights[10]);
+        Assert.AreEqual(1f, frames[3].Weights[0]);
+        Assert.AreEqual(100, frames.Sum(frame => frame.DurationMilliseconds));
+    }
+
+    [TestMethod]
     public void AudioChunk_WhenSerializedWithOculusFrames_PreservesLocaleGenerationAndWeights()
     {
         var frame = new AudioChatVisemeFrame(

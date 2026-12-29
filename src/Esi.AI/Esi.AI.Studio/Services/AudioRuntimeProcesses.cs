@@ -1,6 +1,9 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Esi.AI.Models;
 
@@ -31,7 +34,330 @@ internal sealed record AudioSpeechSynthesisResult(
     byte[] Audio,
     int AudioDurationMilliseconds,
     IReadOnlyList<AudioChatPhonemeTiming> Phonemes,
-    IReadOnlyList<AudioChatVisemeFrame> VisemeFrames);
+    IReadOnlyList<AudioChatVisemeFrame> VisemeFrames,
+    Task<IReadOnlyList<AudioChatVisemeFrame>>? VisemeFramesTask = null);
+
+internal sealed class SupertonicTtsSynthesizer(
+    IOptions<AudioChatOptions> options,
+    IHostEnvironment environment,
+    IAudioVisemeAnalyzer visemeAnalyzer,
+    ILogger<SupertonicTtsSynthesizer> logger)
+    : IAudioSpeechSynthesizer, IHostedService, IAsyncDisposable
+{
+    private readonly SemaphoreSlim startGate = new(1, 1);
+    private readonly HttpClient httpClient = new();
+    private Process? serverProcess;
+    private bool disposed;
+
+    public AudioRuntimeComponentStatus GetStatus()
+    {
+        var settings = options.Value;
+        var python = AudioRuntimePathResolver.ResolveExecutable(
+            settings.SupertonicPythonPath,
+            environment.ContentRootPath);
+        var script = Path.GetFullPath(
+            Path.IsPathRooted(settings.SupertonicServerScriptPath)
+                ? settings.SupertonicServerScriptPath
+                : Path.Combine(environment.ContentRootPath, settings.SupertonicServerScriptPath));
+        var modelDirectory = Path.GetFullPath(
+            Path.IsPathRooted(settings.SupertonicModelDirectory)
+                ? settings.SupertonicModelDirectory
+                : Path.Combine(environment.ContentRootPath, settings.SupertonicModelDirectory));
+        if (python is null)
+            return new(false, "Supertonic Python runtime was not found.");
+        if (!File.Exists(script))
+            return new(false, "Supertonic server script was not found.");
+        if (!Directory.Exists(modelDirectory) ||
+            !File.Exists(Path.Combine(modelDirectory, "onnx", "duration_predictor.onnx")) ||
+            !File.Exists(Path.Combine(modelDirectory, "onnx", "vocoder.onnx")))
+            return new(false, "Supertonic 3 model assets are incomplete.");
+        var visemeStatus = visemeAnalyzer.GetStatus();
+        return visemeStatus.IsReady
+            ? new(true, null)
+            : visemeStatus;
+    }
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        var status = GetStatus();
+        if (!status.IsReady)
+            throw new InvalidOperationException(status.Issue);
+        await startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (await IsHealthyAsync(cancellationToken).ConfigureAwait(false))
+                return;
+
+            var settings = options.Value;
+            var processStart = new ProcessStartInfo(
+                AudioRuntimePathResolver.ResolveExecutable(
+                    settings.SupertonicPythonPath,
+                    environment.ContentRootPath)!)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            processStart.ArgumentList.Add(Path.GetFullPath(
+                Path.IsPathRooted(settings.SupertonicServerScriptPath)
+                    ? settings.SupertonicServerScriptPath
+                    : Path.Combine(environment.ContentRootPath, settings.SupertonicServerScriptPath)));
+            processStart.Environment["SUPERTONIC_MODEL_DIR"] = Path.GetFullPath(
+                Path.IsPathRooted(settings.SupertonicModelDirectory)
+                    ? settings.SupertonicModelDirectory
+                    : Path.Combine(environment.ContentRootPath, settings.SupertonicModelDirectory));
+            processStart.Environment["SUPERTONIC_HOST"] = "127.0.0.1";
+            processStart.Environment["SUPERTONIC_PORT"] =
+                settings.SupertonicPort.ToString(CultureInfo.InvariantCulture);
+            serverProcess = Process.Start(processStart)
+                ?? throw new InvalidOperationException("Supertonic server process did not start.");
+            serverProcess.OutputDataReceived += (_, eventArgs) =>
+            {
+                if (!string.IsNullOrWhiteSpace(eventArgs.Data))
+                    logger.LogInformation("Supertonic: {Message}", eventArgs.Data);
+            };
+            serverProcess.ErrorDataReceived += (_, eventArgs) =>
+            {
+                if (!string.IsNullOrWhiteSpace(eventArgs.Data))
+                    logger.LogWarning("Supertonic: {Message}", eventArgs.Data);
+            };
+            serverProcess.BeginOutputReadLine();
+            serverProcess.BeginErrorReadLine();
+
+            var deadline = DateTime.UtcNow.AddMinutes(2);
+            while (DateTime.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (serverProcess.HasExited)
+                    throw new InvalidOperationException(
+                        $"Supertonic exited during startup with code {serverProcess.ExitCode}.");
+                if (await IsHealthyAsync(cancellationToken).ConfigureAwait(false))
+                    return;
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new TimeoutException("Supertonic did not become ready within two minutes.");
+        }
+        finally
+        {
+            startGate.Release();
+        }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) =>
+        StopServerAsync(cancellationToken);
+
+    public AudioChatLanguageProfile ResolveLanguage(
+        string detectedLanguage,
+        string? voiceProfileId = null,
+        string? voiceGender = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detectedLanguage);
+        var locale = NormalizeLocale(detectedLanguage);
+        var gender = string.Equals(voiceGender, "male", StringComparison.OrdinalIgnoreCase)
+            ? "male"
+            : "female";
+        var profile = SelectVoiceProfile(voiceProfileId, gender);
+        return new AudioChatLanguageProfile(
+            locale,
+            profile,
+            "supertonic",
+            "unicode",
+            string.Empty,
+            1,
+            true);
+    }
+
+    public async Task<AudioSpeechSynthesisResult> SynthesizeAsync(
+        string text,
+        string locale,
+        string? voiceProfileId,
+        AudioChatSynthesisSettings? synthesisSettings,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var status = GetStatus();
+        if (!status.IsReady)
+            throw new InvalidOperationException(status.Issue);
+        await StartAsync(cancellationToken).ConfigureAwait(false);
+        var settings = synthesisSettings ?? new AudioChatSynthesisSettings();
+        var language = SupertonicLanguage(locale);
+        var speed = 1d / Math.Clamp(settings.LengthScale, 0.1, 3);
+        var steps = Math.Clamp(
+            settings.InferenceSteps > 0 ? settings.InferenceSteps : options.Value.SupertonicSteps,
+            1,
+            100);
+        var voice = SelectVoiceProfile(voiceProfileId, "female");
+        var response = await httpClient.PostAsJsonAsync(
+            new Uri(new Uri(options.Value.SupertonicBaseAddress), "v1/tts"),
+            new
+            {
+                text,
+                voice,
+                lang = language,
+                speed,
+                steps,
+                silence_duration = settings.SentenceSilence,
+                response_format = "wav"
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            var issue = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            throw new AudioRuntimeException(
+                $"Supertonic failed with status {(int)response.StatusCode}: {issue}");
+        }
+
+        var audio = ProcessWave(
+            await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false),
+            settings.Volume,
+            settings.NormalizeAudio);
+        var duration = WaveAudioMetadata.GetDurationMilliseconds(audio);
+        var initialFrames = new[]
+        {
+            new AudioChatVisemeFrame(
+                0,
+                duration,
+                [1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f])
+        };
+        var visemeFramesTask = AnalyzeVisemesAsync(audio, cancellationToken);
+        return new AudioSpeechSynthesisResult(
+            audio,
+            duration,
+            [],
+            initialFrames,
+            visemeFramesTask);
+    }
+
+    private async Task<IReadOnlyList<AudioChatVisemeFrame>> AnalyzeVisemesAsync(
+        byte[] audio,
+        CancellationToken cancellationToken)
+    {
+        var analysis = await visemeAnalyzer
+            .AnalyzeAsync(audio, cancellationToken)
+            .ConfigureAwait(false);
+        return OculusVisemeMapper.CreateFramesFromCues(
+            analysis.Cues,
+            analysis.AudioDurationMilliseconds);
+    }
+
+    private string SelectVoiceProfile(string? requested, string fallbackGender)
+    {
+        if (!string.IsNullOrWhiteSpace(requested) &&
+            requested.Length == 2 &&
+            (requested[0] is 'F' or 'M') &&
+            requested[1] is >= '1' and <= '5')
+            return requested.ToUpperInvariant();
+        return fallbackGender == "male"
+            ? options.Value.SupertonicMaleVoice
+            : options.Value.SupertonicFemaleVoice;
+    }
+
+    private static string NormalizeLocale(string language) => language.Trim().ToLowerInvariant() switch
+    {
+        "de" or "de-de" => "de-DE",
+        "en" or "en-us" => "en-US",
+        "en-gb" => "en-GB",
+        var value => value.Replace('_', '-')
+    };
+
+    private static string SupertonicLanguage(string locale)
+    {
+        var language = locale.Split('-', 2)[0].ToLowerInvariant();
+        return language switch
+        {
+            "bg" or "hr" or "cs" or "da" or "nl" or "en" or "fi" or "fr" or "de" or
+            "el" or "hu" or "it" or "pl" or "pt" or "ro" or "ru" or "sk" or "sl" or
+            "es" or "sv" or "tr" or "uk" => language,
+            _ => "na"
+        };
+    }
+
+    private async Task<bool> IsHealthyAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await httpClient.GetAsync(
+                new Uri(new Uri(options.Value.SupertonicBaseAddress), "v1/health"),
+                cancellationToken).ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private async Task StopServerAsync(CancellationToken cancellationToken)
+    {
+        if (serverProcess is null || serverProcess.HasExited)
+            return;
+        serverProcess.Kill(entireProcessTree: true);
+        await serverProcess.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        serverProcess.Dispose();
+        serverProcess = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (disposed)
+            return;
+        disposed = true;
+        await StopServerAsync(CancellationToken.None).ConfigureAwait(false);
+        httpClient.Dispose();
+        startGate.Dispose();
+    }
+
+    private static byte[] ProcessWave(byte[] audio, double volume, bool normalize)
+    {
+        var wave = audio.ToArray();
+        var offset = 12;
+        while (offset <= wave.Length - 8)
+        {
+            var chunkSize = BinaryPrimitives.ReadInt32LittleEndian(wave.AsSpan(offset + 4, 4));
+            if (wave.AsSpan(offset, 4).SequenceEqual("data"u8))
+            {
+                var dataStart = offset + 8;
+                var dataLength = Math.Min(chunkSize, wave.Length - dataStart);
+                var peak = 1d;
+                if (normalize)
+                {
+                    peak = 1;
+                    for (var index = 0; index <= dataLength - 2; index += 2)
+                    {
+                        var sample = BinaryPrimitives.ReadInt16LittleEndian(
+                            wave.AsSpan(dataStart + index, 2));
+                        peak = Math.Max(peak, Math.Abs((double)sample));
+                    }
+                    peak = peak == 0 ? 1 : 32767d / peak;
+                }
+                var gain = peak * Math.Clamp(volume, 0, 2);
+                if (Math.Abs(gain - 1) > double.Epsilon)
+                {
+                    for (var index = 0; index <= dataLength - 2; index += 2)
+                    {
+                        var sample = BinaryPrimitives.ReadInt16LittleEndian(
+                            wave.AsSpan(dataStart + index, 2));
+                        BinaryPrimitives.WriteInt16LittleEndian(
+                            wave.AsSpan(dataStart + index, 2),
+                            (short)Math.Clamp((int)Math.Round(sample * gain), short.MinValue, short.MaxValue));
+                    }
+                }
+                return wave;
+            }
+            offset += 8 + chunkSize + (chunkSize & 1);
+        }
+        throw new AudioRuntimeException("Supertonic produced a WAV without a data chunk.");
+    }
+
+    internal static byte[] ProcessWaveForTesting(byte[] audio, double volume, bool normalize) =>
+        ProcessWave(audio, volume, normalize);
+}
 
 internal sealed class WhisperCppTranscriber(
     IOptions<AudioChatOptions> options,
@@ -233,286 +559,6 @@ internal sealed class WhisperCppTranscriber(
         return value.ValueKind is JsonValueKind.Object && value.TryGetProperty(propertyName, out var nested)
             ? nested
             : null;
-    }
-}
-
-internal sealed class PiperTtsSynthesizer(
-    IOptions<AudioChatOptions> options,
-    IHostEnvironment environment,
-    ILogger<PiperTtsSynthesizer> logger) : IAudioSpeechSynthesizer
-{
-    public AudioRuntimeComponentStatus GetStatus()
-    {
-        var executable = AudioRuntimePathResolver.ResolveExecutable(options.Value.PiperExecutablePath, environment.ContentRootPath);
-        if (executable is null)
-            return new(false, "piper was not found. Configure AudioChat:PiperExecutablePath.");
-
-        try
-        {
-            ResolveLanguage(options.Value.DefaultLocale);
-            return new(true, null);
-        }
-        catch (InvalidOperationException exception)
-        {
-            return new(false, exception.Message);
-        }
-    }
-
-    public AudioChatLanguageProfile ResolveLanguage(
-        string detectedLanguage,
-        string? voiceProfileId = null,
-        string? voiceGender = null)
-    {
-        if (string.IsNullOrWhiteSpace(detectedLanguage))
-            throw new InvalidOperationException("A detected language is required for TTS selection.");
-
-        var language = detectedLanguage.Trim().ToLowerInvariant();
-        var configuredProfiles = GetConfiguredProfiles();
-        var targetLocale = language switch
-        {
-            "de" or "de-de" => "de-DE",
-            "en" or "en-us" => "en-US",
-            "en-gb" => "en-GB",
-            "nl" or "nl-nl" => "nl-NL",
-            "da" or "da-dk" => "da-DK",
-            "no" or "no-no" => "no-NO",
-            "sv" or "sv-se" => "sv-SE",
-            "is" or "is-is" => "is-IS",
-            "fr" or "fr-fr" => "fr-FR",
-            "es" or "es-es" => "es-ES",
-            "ca" or "ca-es" => "ca-ES",
-            "pt" or "pt-pt" => "pt-PT",
-            "it" or "it-it" => "it-IT",
-            "ro" or "ro-ro" => "ro-RO",
-            "pl" or "pl-pl" => "pl-PL",
-            "cs" or "cs-cz" => "cs-CZ",
-            "sk" or "sk-sk" => "sk-SK",
-            "sl" or "sl-si" => "sl-SI",
-            "hr" or "hr-hr" => "hr-HR",
-            "sr" or "sr-rs" => "sr-RS",
-            "bg" or "bg-bg" => "bg-BG",
-            "ru" or "ru-ru" => "ru-RU",
-            "uk" or "uk-ua" => "uk-UA",
-            "fi" or "fi-fi" => "fi-FI",
-            "hu" or "hu-hu" => "hu-HU",
-            "el" or "el-gr" => "el-GR",
-            "tr" or "tr-tr" => "tr-TR",
-            _ => language.Replace('_', '-')
-        };
-
-        AudioChatPiperVoiceOptions? requestedProfile = null;
-        if (!string.IsNullOrWhiteSpace(voiceProfileId))
-        {
-            requestedProfile = configuredProfiles
-                .Select(profile => profile.Value)
-                .FirstOrDefault(profile =>
-                    string.Equals(profile.VoiceProfileId, voiceProfileId, StringComparison.OrdinalIgnoreCase));
-        }
-        if (requestedProfile is not null &&
-            !string.IsNullOrWhiteSpace(requestedProfile.Locale) &&
-            string.Equals(
-                requestedProfile.Locale.Split('-', 2)[0],
-                targetLocale.Split('-', 2)[0],
-                StringComparison.OrdinalIgnoreCase))
-        {
-            targetLocale = requestedProfile.Locale;
-        }
-
-        var matches = configuredProfiles
-            .Where(profile => string.Equals(
-                string.IsNullOrWhiteSpace(profile.Value.Locale) ? profile.Key : profile.Value.Locale,
-                targetLocale,
-                StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        if (matches.Length == 0)
-        {
-            var languagePrefix = targetLocale.Split('-', 2)[0];
-            matches = configuredProfiles
-                .Where(profile =>
-                {
-                    var locale = string.IsNullOrWhiteSpace(profile.Value.Locale)
-                        ? profile.Key
-                        : profile.Value.Locale;
-                    return string.Equals(locale.Split('-', 2)[0], languagePrefix, StringComparison.OrdinalIgnoreCase);
-                })
-                .ToArray();
-        }
-        if (matches.Length == 0)
-            throw new InvalidOperationException(
-                $"No Piper voice profile is configured for detected language '{detectedLanguage}'.");
-
-        var effectiveGender = voiceGender;
-        if (string.IsNullOrWhiteSpace(effectiveGender) &&
-            requestedProfile is not null &&
-            !string.IsNullOrWhiteSpace(requestedProfile.Gender))
-            effectiveGender = requestedProfile.Gender;
-        if (!string.IsNullOrWhiteSpace(effectiveGender))
-        {
-            var genderMatches = matches.Where(match =>
-                string.Equals(match.Value.Gender, effectiveGender, StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-            if (genderMatches.Length > 0)
-                matches = genderMatches;
-        }
-        if (!string.IsNullOrWhiteSpace(voiceProfileId))
-        {
-            var explicitProfile = matches.FirstOrDefault(match =>
-                string.Equals(match.Value.VoiceProfileId, voiceProfileId, StringComparison.OrdinalIgnoreCase));
-            if (explicitProfile.Value is not null)
-                matches = [explicitProfile];
-        }
-
-        var (localeKey, voice) = matches[0];
-        var locale = string.IsNullOrWhiteSpace(voice.Locale) ? localeKey : voice.Locale;
-        var model = AudioRuntimePathResolver.ResolveModel(
-            voice.ModelPath,
-            environment.ContentRootPath);
-        if (model is null)
-            throw new InvalidOperationException(
-                $"The Piper voice model for locale '{locale}' was not found at '{voice.ModelPath}'.");
-
-        return new AudioChatLanguageProfile(
-            locale,
-            string.IsNullOrWhiteSpace(voice.VoiceProfileId) ? locale : voice.VoiceProfileId,
-            "piper",
-            voice.PhonemeAlphabet,
-            voice.ModelChecksum,
-            voice.MappingVersion,
-            true);
-    }
-
-    public async Task<AudioSpeechSynthesisResult> SynthesizeAsync(
-        string text,
-        string locale,
-        string? voiceProfileId,
-        AudioChatSynthesisSettings? synthesisSettings,
-        CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var status = GetStatus();
-        if (!status.IsReady)
-            throw new InvalidOperationException(status.Issue);
-
-        var executable = AudioRuntimePathResolver.ResolveExecutable(options.Value.PiperExecutablePath, environment.ContentRootPath)!;
-        var configuredProfiles = GetConfiguredProfiles();
-        var voice = string.IsNullOrWhiteSpace(voiceProfileId)
-            ? configuredProfiles.Single(item =>
-                string.Equals(item.Key, locale, StringComparison.OrdinalIgnoreCase)).Value
-            : configuredProfiles
-                .Where(item => string.Equals(item.Value.VoiceProfileId, voiceProfileId, StringComparison.OrdinalIgnoreCase))
-                .Select(item => item.Value)
-                .SingleOrDefault()
-            ?? throw new InvalidOperationException(
-                $"The Piper voice profile '{voiceProfileId}' is not configured.");
-        var model = AudioRuntimePathResolver.ResolveModel(
-            voice.ModelPath,
-            environment.ContentRootPath)
-            ?? throw new InvalidOperationException(
-                $"The Piper voice model for locale '{locale}' is no longer available.");
-        var temporaryDirectory = Path.Combine(Path.GetTempPath(), "esi-ai-audio", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(temporaryDirectory);
-        var outputPath = Path.Combine(temporaryDirectory, "speech.wav");
-        var timingPath = Path.Combine(temporaryDirectory, "speech-timing.json");
-
-        try
-        {
-            var startInfo = new ProcessStartInfo(executable)
-            {
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            startInfo.ArgumentList.Add("--model");
-            startInfo.ArgumentList.Add(model);
-            startInfo.ArgumentList.Add("-f");
-            startInfo.ArgumentList.Add(outputPath);
-            startInfo.ArgumentList.Add("--output-timing");
-            startInfo.ArgumentList.Add(timingPath);
-            startInfo.ArgumentList.Add("--timing-format");
-            startInfo.ArgumentList.Add("json");
-            var settings = synthesisSettings ?? new AudioChatSynthesisSettings();
-            if (settings.SpeakerId is int speakerId)
-            {
-                startInfo.ArgumentList.Add("--speaker-id");
-                startInfo.ArgumentList.Add(speakerId.ToString(CultureInfo.InvariantCulture));
-            }
-            startInfo.ArgumentList.Add("--length-scale");
-            startInfo.ArgumentList.Add(settings.LengthScale.ToString("R", CultureInfo.InvariantCulture));
-            startInfo.ArgumentList.Add("--noise-scale");
-            startInfo.ArgumentList.Add(settings.NoiseScale.ToString("R", CultureInfo.InvariantCulture));
-            startInfo.ArgumentList.Add("--noise-w-scale");
-            startInfo.ArgumentList.Add(settings.NoiseWScale.ToString("R", CultureInfo.InvariantCulture));
-            startInfo.ArgumentList.Add("--normalize-audio");
-            startInfo.ArgumentList.Add(settings.NormalizeAudio ? "true" : "false");
-            startInfo.ArgumentList.Add("--volume");
-            startInfo.ArgumentList.Add(settings.Volume.ToString("R", CultureInfo.InvariantCulture));
-            startInfo.ArgumentList.Add("--sentence-silence");
-            startInfo.ArgumentList.Add(settings.SentenceSilence.ToString("R", CultureInfo.InvariantCulture));
-
-            var result = await AudioProcessRunner.RunAsync(startInfo, text, cancellationToken).ConfigureAwait(false);
-            if (result.ExitCode != 0)
-                throw new AudioRuntimeException($"piper exited with code {result.ExitCode}: {result.StandardError}");
-            if (!File.Exists(outputPath))
-                throw new AudioRuntimeException("piper completed without producing its WAV output.");
-            if (!File.Exists(timingPath))
-                throw new AudioRuntimeException("piper completed without producing phoneme timing output.");
-
-            var audio = await File.ReadAllBytesAsync(outputPath, cancellationToken).ConfigureAwait(false);
-            if (audio.Length < 44 || !audio.AsSpan(0, 4).SequenceEqual("RIFF"u8))
-                throw new AudioRuntimeException("piper produced an invalid WAV file.");
-
-            var timingJson = await File.ReadAllTextAsync(timingPath, cancellationToken).ConfigureAwait(false);
-            var phonemes = PiperPhonemeTimingValidator.ParseAndValidate(timingJson, audio);
-            var audioDurationMilliseconds = WaveAudioMetadata.GetDurationMilliseconds(audio);
-            var visemeFrames = OculusVisemeMapper.CreateFrames(phonemes, audioDurationMilliseconds);
-            return new AudioSpeechSynthesisResult(
-                audio,
-                audioDurationMilliseconds,
-                phonemes,
-                visemeFrames);
-        }
-        finally
-        {
-            try
-            {
-                Directory.Delete(temporaryDirectory, recursive: true);
-            }
-            catch (DirectoryNotFoundException)
-            {
-            }
-            catch (IOException exception)
-            {
-                logger.LogWarning(exception, "Could not remove temporary Piper audio directory {Path}.", temporaryDirectory);
-            }
-            catch (UnauthorizedAccessException exception)
-            {
-                logger.LogWarning(exception, "Could not remove temporary Piper audio directory {Path}.", temporaryDirectory);
-            }
-        }
-    }
-
-    internal IReadOnlyList<KeyValuePair<string, AudioChatPiperVoiceOptions>> GetConfiguredProfiles()
-    {
-        if (options.Value.PiperVoices.Count > 0)
-            return options.Value.PiperVoices.ToArray();
-
-        var locale = string.IsNullOrWhiteSpace(options.Value.DefaultLocale)
-            ? "de-DE"
-            : options.Value.DefaultLocale;
-        return
-        [
-            new KeyValuePair<string, AudioChatPiperVoiceOptions>(
-                locale,
-                new AudioChatPiperVoiceOptions
-                {
-                    ModelPath = options.Value.PiperModelPath,
-                    VoiceProfileId = locale,
-                    PhonemeAlphabet = "piper",
-                    MappingVersion = 1
-                })
-        ];
     }
 }
 

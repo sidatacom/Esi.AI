@@ -120,7 +120,10 @@
     private AudioChatSessionInfo? _session;
     private PersistedChat? _chat;
     private readonly Dictionary<Guid, (int LastSequence, int LastPlayedSequence)> _playbackQueue = [];
+    private readonly Dictionary<(Guid TurnId, int Sequence), IReadOnlyList<AudioChatVisemeFrame>> _visemeUpdates = [];
     private readonly SemaphoreSlim _playbackGate = new(1, 1);
+    private readonly object _playbackScheduleSync = new();
+    private Task _playbackTail = Task.CompletedTask;
     private string? _errorMessage;
     private string? _avatarModelMessage;
     private string? _speechErrorMessage;
@@ -145,6 +148,7 @@
         AudioChatClient.AudioChat_Transcript += HandleTranscriptAsync;
         AudioChatClient.AudioChat_Text += HandleTextAsync;
         AudioChatClient.AudioChat_AudioChunk += HandleAudioChunkAsync;
+        AudioChatClient.AudioChat_VisemeUpdate += HandleVisemeUpdateAsync;
         AudioChatClient.AudioChat_PlaybackReady += HandlePlaybackReadyAsync;
         AudioChatClient.AudioChat_TurnCompleted += HandleTurnCompletedAsync;
         AudioChatClient.AudioChat_TurnCancelled += HandleTurnCancelledAsync;
@@ -207,7 +211,7 @@
                 .AsTask();
             var readiness = await AudioChatClient.AudioChat_ReadinessAsync();
             if (!readiness.IsReady)
-                throw new InvalidOperationException(readiness.WhisperIssue ?? readiness.PiperIssue ?? readiness.ConfigurationIssue);
+                throw new InvalidOperationException(readiness.WhisperIssue ?? readiness.TtsIssue ?? readiness.ConfigurationIssue);
             if (_microphoneModule is null)
                 throw new InvalidOperationException("The avatar microphone module is not initialized.");
 
@@ -422,20 +426,36 @@
         return Task.CompletedTask;
     }
 
-    private async Task HandleAudioChunkAsync(AudioChatAudioChunk chunk)
+    private Task HandleAudioChunkAsync(AudioChatAudioChunk chunk)
     {
         if (_session?.SessionId != chunk.SessionId || chunk.VisemeFrames is null || _avatarSceneModule is null)
-            return;
+            return Task.CompletedTask;
 
+        lock (_playbackScheduleSync)
+        {
+            _playbackTail = _playbackTail.ContinueWith(
+                async _ => await PlayAudioChunkAsync(chunk),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default).Unwrap();
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task PlayAudioChunkAsync(AudioChatAudioChunk chunk)
+    {
         await _playbackGate.WaitAsync();
         try
         {
-            await _avatarSceneModule.InvokeAsync<bool>(
+            var frames = chunk.VisemeFrames!;
+            if (_visemeUpdates.Remove((chunk.TurnId, chunk.Sequence), out var updatedFrames))
+                frames = updatedFrames;
+            await _avatarSceneModule!.InvokeAsync<bool>(
                 "playAudioWithVisemes",
                 "avatar-canvas",
                 chunk.Data,
                 chunk.AudioDurationMilliseconds,
-                chunk.VisemeFrames,
+                frames,
                 chunk.LanguageGeneration);
             if (_playbackQueue.TryGetValue(chunk.TurnId, out var queue))
                 _playbackQueue[chunk.TurnId] = (queue.LastSequence, chunk.Sequence);
@@ -445,7 +465,7 @@
         }
         catch (JSException exception)
         {
-            Logger.LogError("Avatar audio playback failed: {ErrorType}.", exception.GetType().Name);
+            Logger.LogError(exception, "Avatar audio playback failed.");
             _speechErrorMessage = Localizer["Avatar_Error_Speech"];
             await InvokeAsync(StateHasChanged);
         }
@@ -453,6 +473,17 @@
         {
             _playbackGate.Release();
         }
+    }
+
+    private async Task HandleVisemeUpdateAsync(AudioChatVisemeUpdate update)
+    {
+        if (_session?.SessionId != update.SessionId || _avatarSceneModule is null)
+            return;
+        _visemeUpdates[(update.TurnId, update.Sequence)] = update.VisemeFrames;
+        await _avatarSceneModule.InvokeVoidAsync(
+            "updateVisemeFrames",
+            "avatar-canvas",
+            update.VisemeFrames);
     }
 
     private Task HandlePlaybackReadyAsync(AudioChatPlaybackReady ready)
@@ -519,6 +550,7 @@
         AudioChatClient.AudioChat_Transcript -= HandleTranscriptAsync;
         AudioChatClient.AudioChat_Text -= HandleTextAsync;
         AudioChatClient.AudioChat_AudioChunk -= HandleAudioChunkAsync;
+        AudioChatClient.AudioChat_VisemeUpdate -= HandleVisemeUpdateAsync;
         AudioChatClient.AudioChat_PlaybackReady -= HandlePlaybackReadyAsync;
         AudioChatClient.AudioChat_TurnCompleted -= HandleTurnCompletedAsync;
         AudioChatClient.AudioChat_TurnCancelled -= HandleTurnCancelledAsync;

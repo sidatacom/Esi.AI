@@ -9,7 +9,7 @@ internal static class OculusVisemeMapper
 {
     private const float AnticipationWeight = 0.15f;
 
-    /// <summary>Normalizes known Piper/eSpeak stress, boundary, and length markers.</summary>
+    /// <summary>Normalizes known phoneme stress, boundary, and length markers.</summary>
     /// <param name="phoneme">The source phoneme symbol.</param>
     /// <returns>The canonical IPA-like phoneme.</returns>
     /// <exception cref="AudioRuntimeException">The phoneme is empty.</exception>
@@ -68,7 +68,7 @@ internal static class OculusVisemeMapper
             normalized = "sil";
 
         if (normalized.Length == 0)
-            throw new AudioRuntimeException("Piper timing contained a phoneme marker that normalized to empty.");
+            throw new AudioRuntimeException("Phoneme timing contained a marker that normalized to empty.");
 
         return normalized;
     }
@@ -128,6 +128,60 @@ internal static class OculusVisemeMapper
 
         return frames;
     }
+
+    internal static IReadOnlyList<AudioChatVisemeFrame> CreateFramesFromCues(
+        IReadOnlyList<AudioChatVisemeCue> cues,
+        int audioDurationMilliseconds)
+    {
+        ArgumentNullException.ThrowIfNull(cues);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(audioDurationMilliseconds);
+        var frames = new List<AudioChatVisemeFrame>(cues.Count + 1);
+        var offset = 0;
+        foreach (var cue in cues.OrderBy(item => item.OffsetMilliseconds))
+        {
+            if (cue.OffsetMilliseconds < offset ||
+                cue.DurationMilliseconds <= 0 ||
+                cue.OffsetMilliseconds + cue.DurationMilliseconds > audioDurationMilliseconds)
+                throw new AudioRuntimeException("Lip-sync cues overlap or exceed the synthesized audio.");
+            if (cue.OffsetMilliseconds > offset)
+                frames.Add(CreateFrame(offset, cue.OffsetMilliseconds - offset, AudioChatOculusVisemeIds.Silence));
+            frames.Add(CreateFrame(
+                cue.OffsetMilliseconds,
+                cue.DurationMilliseconds,
+                MapCueToOculus(cue.VisemeId)));
+            offset = cue.OffsetMilliseconds + cue.DurationMilliseconds;
+        }
+        if (offset < audioDurationMilliseconds)
+            frames.Add(CreateFrame(offset, audioDurationMilliseconds - offset, AudioChatOculusVisemeIds.Silence));
+        if (frames.Count == 0)
+            throw new AudioRuntimeException("Lip-sync analysis produced no usable frames.");
+        return frames;
+    }
+
+    private static AudioChatVisemeFrame CreateFrame(
+        int offsetMilliseconds,
+        int durationMilliseconds,
+        string visemeId)
+    {
+        var weights = AudioChatOculusVisemeIds.OrderedIds
+            .Select(id => string.Equals(id, visemeId, StringComparison.Ordinal) ? 1f : 0f)
+            .ToArray();
+        return new AudioChatVisemeFrame(offsetMilliseconds, durationMilliseconds, weights);
+    }
+
+    private static string MapCueToOculus(string cue) => cue switch
+    {
+        AudioChatVisemeIds.Closed => AudioChatOculusVisemeIds.Bilabial,
+        AudioChatVisemeIds.TeethClosed => AudioChatOculusVisemeIds.Sibilant,
+        AudioChatVisemeIds.Open => AudioChatOculusVisemeIds.MidVowel,
+        AudioChatVisemeIds.WideOpen => AudioChatOculusVisemeIds.WideVowel,
+        AudioChatVisemeIds.Rounded => AudioChatOculusVisemeIds.MidRoundVowel,
+        AudioChatVisemeIds.Pursed => AudioChatOculusVisemeIds.HighRoundVowel,
+        AudioChatVisemeIds.TeethOnLowerLip => AudioChatOculusVisemeIds.Labiodental,
+        AudioChatVisemeIds.TongueRaised => AudioChatOculusVisemeIds.Interdental,
+        AudioChatVisemeIds.Neutral => AudioChatOculusVisemeIds.Silence,
+        _ => throw new AudioRuntimeException($"Unsupported mouth cue '{cue}'.")
+    };
 
     private static float[] MapToWeights(string normalizedPhoneme)
     {

@@ -1,4 +1,5 @@
 using Esi.AI.Models;
+using System.Buffers.Binary;
 using Esi.AI.Studio.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -54,6 +55,36 @@ public sealed class AudioChatServiceTests
         Assert.IsTrue(AudioChatService.ShouldSuppressAssistantEcho(true, 800, 2200));
         Assert.IsFalse(AudioChatService.ShouldSuppressAssistantEcho(true, 2400, 2200));
         Assert.IsFalse(AudioChatService.ShouldSuppressAssistantEcho(false, 800, 2200));
+    }
+
+    [TestMethod]
+    public void SupertonicProcessWave_WithMinimumInt16Sample_DoesNotOverflow()
+    {
+        var wav = CreatePcm16Wave(short.MinValue);
+
+        var processed = SupertonicTtsSynthesizer.ProcessWaveForTesting(wav, 1, normalize: true);
+
+        Assert.AreEqual(-32767, BinaryPrimitives.ReadInt16LittleEndian(processed.AsSpan(44, 2)));
+    }
+
+    private static byte[] CreatePcm16Wave(short sample)
+    {
+        var wav = new byte[46];
+        "RIFF"u8.CopyTo(wav);
+        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(4, 4), 38);
+        "WAVE"u8.CopyTo(wav.AsSpan(8, 4));
+        "fmt "u8.CopyTo(wav.AsSpan(12, 4));
+        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(16, 4), 16);
+        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(20, 2), 1);
+        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(22, 2), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(24, 4), 16000);
+        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(28, 4), 32000);
+        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(32, 2), 2);
+        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(34, 2), 16);
+        "data"u8.CopyTo(wav.AsSpan(36, 4));
+        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(40, 4), 2);
+        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(44, 2), sample);
+        return wav;
     }
 
     [TestMethod]

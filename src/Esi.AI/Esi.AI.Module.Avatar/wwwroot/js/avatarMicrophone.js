@@ -13,7 +13,8 @@ const defaultSynthesisSettings = Object.freeze({
     noiseWScale: 0.333,
     normalizeAudio: true,
     volume: 1,
-    sentenceSilence: 0
+    sentenceSilence: 0,
+    inferenceSteps: 4
 });
 const defaultSystemPrompt = `Du bist der freundliche digitale Empfangsassistent von Esi AI.
 Begruesse die Gaeste professionell und hilfsbereit.
@@ -43,7 +44,11 @@ export function setPreferredAvatarModelUrl(modelUrl) {
 }
 
 export function getPreferredVoiceProfileId() {
-    return globalThis.localStorage?.getItem(preferredVoiceStorageKey) ?? "";
+    const saved = globalThis.localStorage?.getItem(preferredVoiceStorageKey) ?? "";
+    if (/^[FM][1-5]$/.test(saved)) {
+        return saved;
+    }
+    return getPreferredVoiceGender() === "male" ? "M1" : "F1";
 }
 
 export function getPreferredVoiceGender() {
@@ -118,7 +123,10 @@ export function getPreferredSynthesisSettings() {
             volume: Number.isFinite(parsed.volume) ? parsed.volume : 1,
             sentenceSilence: Number.isFinite(parsed.sentenceSilence)
                 ? parsed.sentenceSilence
-                : 0
+                : 0,
+            inferenceSteps: Number.isInteger(parsed.inferenceSteps)
+                ? parsed.inferenceSteps
+                : 4
         };
     } catch {
         return { ...defaultSynthesisSettings };
@@ -137,7 +145,10 @@ export function setPreferredSynthesisSettings(settings) {
         volume: Number.isFinite(settings?.volume) ? settings.volume : 1,
         sentenceSilence: Number.isFinite(settings?.sentenceSilence)
             ? settings.sentenceSilence
-            : 0
+            : 0,
+        inferenceSteps: Number.isInteger(settings?.inferenceSteps)
+            ? settings.inferenceSteps
+            : 4
     };
     globalThis.localStorage?.setItem(
         preferredSynthesisSettingsStorageKey,

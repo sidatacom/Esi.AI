@@ -55,7 +55,7 @@
                 }
             </select>
             <p class="avatar-settings-note">Standard für Begrüßung, Gespräch und Avatar-Antwort. Kurzfragmente wechseln diese Sprache nicht.</p>
-            <label for="avatar-voice">Piper-Sprachprofil</label>
+            <label for="avatar-voice">Supertonic-Stimme</label>
             <select id="avatar-voice"
                     class="avatar-settings-select"
                     value="@_selectedVoiceProfileId"
@@ -67,15 +67,12 @@
                 }
             </select>
             <h3 class="avatar-language-matrix-heading">26-Sprachen-Matrix</h3>
+            <p class="avatar-settings-note">Supertonic nutzt direkte Sprachmodelle wo verfügbar und sonst den sprachagnostischen Modus.</p>
             <div class="avatar-language-matrix">
                 @foreach (var locale in AllLocaleLabels)
                 {
-                    var female = _voiceOptions.FirstOrDefault(option =>
-                        string.Equals(option.Locale, locale.Code, StringComparison.OrdinalIgnoreCase) &&
-                        option.Gender == "female");
-                    var male = _voiceOptions.FirstOrDefault(option =>
-                        string.Equals(option.Locale, locale.Code, StringComparison.OrdinalIgnoreCase) &&
-                        option.Gender == "male");
+                    var female = _voiceOptions.FirstOrDefault(option => option.Gender == "female");
+                    var male = _voiceOptions.FirstOrDefault(option => option.Gender == "male");
                     <div class="avatar-language-row">
                         <strong>@locale.Code</strong>
                         <span>@locale.Label</span>
@@ -99,15 +96,7 @@
 
         <section class="avatar-settings-panel" aria-labelledby="avatar-synthesis-heading">
             <h2 id="avatar-synthesis-heading">Stimm-Synthese</h2>
-            <p class="avatar-settings-note">Piper-Parameter gelten beim nächsten Empfangsstart.</p>
-            <label for="avatar-speaker-id">Sprecher-ID (leer = Modellstandard)</label>
-            <input id="avatar-speaker-id"
-                   class="avatar-settings-input"
-                   type="number"
-                   min="0"
-                   step="1"
-                   value="@_speakerId"
-                   @onchange="UpdateSpeakerId" />
+            <p class="avatar-settings-note">Supertonic-Parameter gelten beim nächsten Empfangsstart.</p>
             <label for="avatar-length-scale">Sprechtempo / Dauerfaktor</label>
             <input id="avatar-length-scale"
                    class="avatar-settings-input"
@@ -117,24 +106,15 @@
                    step="0.01"
                    value="@FormatNumber(_lengthScale)"
                    @onchange="UpdateLengthScale" />
-            <label for="avatar-noise-scale">Stimmvariation (Noise Scale)</label>
-            <input id="avatar-noise-scale"
+            <label for="avatar-inference-steps">Qualitätsschritte</label>
+            <input id="avatar-inference-steps"
                    class="avatar-settings-input"
                    type="number"
-                   min="0"
-                   max="2"
-                   step="0.001"
-                   value="@FormatNumber(_noiseScale)"
-                   @onchange="UpdateNoiseScale" />
-            <label for="avatar-noise-w-scale">Dauer-Prosodie (Noise W)</label>
-            <input id="avatar-noise-w-scale"
-                   class="avatar-settings-input"
-                   type="number"
-                   min="0"
-                   max="2"
-                   step="0.001"
-                   value="@FormatNumber(_noiseWScale)"
-                   @onchange="UpdateNoiseWScale" />
+                   min="1"
+                   max="100"
+                   step="1"
+                   value="@_inferenceSteps"
+                   @onchange="UpdateInferenceSteps" />
             <label for="avatar-volume">Lautstärke</label>
             <input id="avatar-volume"
                    class="avatar-settings-input"
@@ -214,10 +194,8 @@
     private string _selectedVoiceProfileId = string.Empty;
     private string _defaultLocale = "de-DE";
     private string _selectedModelConfigurationId = string.Empty;
-    private int? _speakerId;
     private double _lengthScale = 1;
-    private double _noiseScale = 0.5;
-    private double _noiseWScale = 0.333;
+    private int _inferenceSteps = 4;
     private bool _normalizeAudio = true;
     private double _volume = 1;
     private double _sentenceSilence;
@@ -312,10 +290,8 @@
                 "getPreferredSystemPrompt") ?? DefaultSystemPrompt;
             var synthesisSettings = await _microphoneModule.InvokeAsync<AudioChatSynthesisSettings>(
                 "getPreferredSynthesisSettings");
-            _speakerId = synthesisSettings.SpeakerId;
             _lengthScale = synthesisSettings.LengthScale;
-            _noiseScale = synthesisSettings.NoiseScale;
-            _noiseWScale = synthesisSettings.NoiseWScale;
+            _inferenceSteps = synthesisSettings.InferenceSteps;
             _normalizeAudio = synthesisSettings.NormalizeAudio;
             _volume = synthesisSettings.Volume;
             _sentenceSilence = synthesisSettings.SentenceSilence;
@@ -371,19 +347,13 @@
         _systemPrompt = eventArgs.Value?.ToString() ?? string.Empty;
     }
 
-    private void UpdateSpeakerId(ChangeEventArgs eventArgs) =>
-        _speakerId = int.TryParse(eventArgs.Value?.ToString(), out var value) && value >= 0
-            ? value
-            : null;
-
     private void UpdateLengthScale(ChangeEventArgs eventArgs) =>
         _lengthScale = ParseNumber(eventArgs, _lengthScale);
 
-    private void UpdateNoiseScale(ChangeEventArgs eventArgs) =>
-        _noiseScale = ParseNumber(eventArgs, _noiseScale);
-
-    private void UpdateNoiseWScale(ChangeEventArgs eventArgs) =>
-        _noiseWScale = ParseNumber(eventArgs, _noiseWScale);
+    private void UpdateInferenceSteps(ChangeEventArgs eventArgs) =>
+        _inferenceSteps = int.TryParse(eventArgs.Value?.ToString(), out var value)
+            ? Math.Clamp(value, 1, 100)
+            : 4;
 
     private void UpdateVolume(ChangeEventArgs eventArgs) =>
         _volume = ParseNumber(eventArgs, _volume);
@@ -420,13 +390,14 @@
         await _microphoneModule.InvokeVoidAsync(
             "setPreferredSynthesisSettings",
             new AudioChatSynthesisSettings(
-                _speakerId,
+                null,
                 _lengthScale,
-                _noiseScale,
-                _noiseWScale,
+                0.5,
+                0.333,
                 _normalizeAudio,
                 _volume,
-                _sentenceSilence));
+                _sentenceSilence,
+                _inferenceSteps));
         _statusMessage = "LLM-Konfiguration, Empfangssprache, Avatar-Modell, Stimme, Mikrofon, Empfangsrolle und Stimm-Synthese wurden gespeichert.";
         await InvokeAsync(StateHasChanged);
     }

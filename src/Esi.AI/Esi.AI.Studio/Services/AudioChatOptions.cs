@@ -1,6 +1,6 @@
 namespace Esi.AI.Studio.Services;
 
-/// <summary>Configures the external Whisper.cpp and Piper speech runtimes.</summary>
+/// <summary>Configures the external Whisper.cpp, Supertonic, and lip-sync runtimes.</summary>
 public sealed class AudioChatOptions
 {
     public const string SectionName = "AudioChat";
@@ -20,11 +20,18 @@ public sealed class AudioChatOptions
     public float WhisperEntropyThreshold { get; set; } = 2.4f;
     public float WhisperLogProbabilityThreshold { get; set; } = -1.0f;
     public float WhisperNoSpeechThreshold { get; set; } = 0.6f;
-    public string PiperExecutablePath { get; set; } = "piper";
-    public string PiperModelPath { get; set; } = string.Empty;
+    public string SupertonicPythonPath { get; set; } =
+        "/home/llm/.local/share/esi-avatar/supertonic-venv/bin/python";
+    public string SupertonicServerScriptPath { get; set; } =
+        "/home/llm/.local/share/esi-avatar/supertonic-server.py";
+    public string SupertonicModelDirectory { get; set; } =
+        "/home/llm/.local/share/esi-avatar/supertonic-3";
+    public string SupertonicBaseAddress { get; set; } = "http://127.0.0.1:7897/";
+    public int SupertonicPort { get; set; } = 7897;
+    public int SupertonicSteps { get; set; } = 4;
+    public string SupertonicFemaleVoice { get; set; } = "F1";
+    public string SupertonicMaleVoice { get; set; } = "M1";
     public string DefaultLocale { get; set; } = "de-DE";
-    public Dictionary<string, AudioChatPiperVoiceOptions> PiperVoices { get; set; } =
-        new(StringComparer.OrdinalIgnoreCase);
     public string VisemeAnalyzerExecutablePath { get; set; } = "rhubarb";
     public int VisemeAnalyzerTimeoutSeconds { get; set; } = 30;
     public int VisemeAnalyzerThreadCount { get; set; } = 1;
@@ -38,31 +45,6 @@ public sealed class AudioChatOptions
     public int MaximumChunkBytes { get; set; } = 32 * 1024;
     public int BufferedChunkCapacity { get; set; } = 32;
     public int PlaybackAcknowledgementTimeoutSeconds { get; set; } = 120;
-}
-
-/// <summary>Configures one exact locale and Piper voice model.</summary>
-public sealed class AudioChatPiperVoiceOptions
-{
-    /// <summary>Gets or sets the Piper ONNX model path.</summary>
-    public string ModelPath { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the stable voice profile identifier.</summary>
-    public string VoiceProfileId { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the model checksum.</summary>
-    public string ModelChecksum { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the phoneme alphabet emitted by the model.</summary>
-    public string PhonemeAlphabet { get; set; } = "piper";
-
-    /// <summary>Gets or sets the mapping profile version.</summary>
-    public int MappingVersion { get; set; } = 1;
-    /// <summary>Gets or sets the BCP 47 locale owned by this voice profile.</summary>
-    public string Locale { get; set; } = string.Empty;
-    /// <summary>Gets or sets the presentation gender: female or male.</summary>
-    public string Gender { get; set; } = string.Empty;
-    /// <summary>Gets or sets the human-readable voice name.</summary>
-    public string DisplayName { get; set; } = string.Empty;
 }
 
 internal sealed record AudioRuntimeComponentStatus(bool IsReady, string? Issue);

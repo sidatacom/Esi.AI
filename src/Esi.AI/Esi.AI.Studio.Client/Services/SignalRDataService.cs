@@ -50,6 +50,7 @@ public sealed class SignalRDataService : IDataService, IAudioChatClientService, 
     public event Func<AudioChatLanguageChanged, Task>? AudioChat_LanguageChanged;
     public event Func<AudioChatTextUpdate, Task>? AudioChat_Text;
     public event Func<AudioChatAudioChunk, Task>? AudioChat_AudioChunk;
+    public event Func<AudioChatVisemeUpdate, Task>? AudioChat_VisemeUpdate;
     public event Func<AudioChatPlaybackReady, Task>? AudioChat_PlaybackReady;
     public event Func<AudioChatTurnCompleted, Task>? AudioChat_TurnCompleted;
     public event Func<AudioChatTurnCancelled, Task>? AudioChat_TurnCancelled;
@@ -306,6 +307,12 @@ public sealed class SignalRDataService : IDataService, IAudioChatClientService, 
         connection.On<AudioChatAudioChunk>("AudioChat_AudioChunk", async update =>
         {
             var handler = AudioChat_AudioChunk;
+            if (handler is not null)
+                await handler(update);
+        });
+        connection.On<AudioChatVisemeUpdate>("AudioChat_VisemeUpdate", async update =>
+        {
+            var handler = AudioChat_VisemeUpdate;
             if (handler is not null)
                 await handler(update);
         });

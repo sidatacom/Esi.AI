@@ -19,6 +19,7 @@ public interface IAudioChatClientService
 
     /// <summary>Occurs when a synthesized WAV chunk and viseme frames are ready.</summary>
     event Func<AudioChatAudioChunk, Task>? AudioChat_AudioChunk;
+    event Func<AudioChatVisemeUpdate, Task>? AudioChat_VisemeUpdate;
 
     /// <summary>Occurs when the server has emitted all audio chunks for a turn.</summary>
     event Func<AudioChatPlaybackReady, Task>? AudioChat_PlaybackReady;

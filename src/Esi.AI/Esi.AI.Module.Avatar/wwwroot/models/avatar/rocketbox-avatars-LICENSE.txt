@@ -7,6 +7,16 @@ with their Oculus visemes and ARKit blend shapes kept:
 
 They are redistributed under the MIT License below.
 
+The embedded native `idle` animation tracks were converted from the matching
+Microsoft Rocketbox animation source by rocketbox-threejs v0.3.0
+(https://github.com/ch-bas/rocketbox-threejs). Only the idle clip is included;
+each target is bound to the validated bone of the same avatar skeleton.
+
+If used in research, consider citing:
+Gonzalez-Franco M, et al. (2020). The Rocketbox Library and the Utility of
+Freely Available Rigged Avatars. Frontiers in Virtual Reality 1:561558.
+doi:10.3389/frvir.2020.561558
+
 MIT License
 
 Copyright (c) 2020 Microsoft

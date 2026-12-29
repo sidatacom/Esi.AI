@@ -86,7 +86,7 @@ function withLocalStorage(action) {
     }
 }
 
-test("synthesis settings persist every Piper control", () => withLocalStorage(() => {
+test("synthesis settings persist every Supertonic control", () => withLocalStorage(() => {
     setPreferredSynthesisSettings({
         speakerId: 3,
         lengthScale: 1.08,
@@ -94,7 +94,8 @@ test("synthesis settings persist every Piper control", () => withLocalStorage(()
         noiseWScale: 0.25,
         normalizeAudio: false,
         volume: 0.9,
-        sentenceSilence: 0.15
+        sentenceSilence: 0.15,
+        inferenceSteps: 10
     });
     assert.deepEqual(getPreferredSynthesisSettings(), {
         speakerId: 3,
@@ -103,7 +104,8 @@ test("synthesis settings persist every Piper control", () => withLocalStorage(()
         noiseWScale: 0.25,
         normalizeAudio: false,
         volume: 0.9,
-        sentenceSilence: 0.15
+        sentenceSilence: 0.15,
+        inferenceSteps: 10
     });
 }));
 

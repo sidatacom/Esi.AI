@@ -35,7 +35,7 @@ internal sealed class AudioChatService(
     {
         var settings = options.Value;
         var whisper = transcriber.GetStatus();
-        var piper = speechSynthesizer.GetStatus();
+        var tts = speechSynthesizer.GetStatus();
         var settingsIssue = settings.SampleRate == 16000 &&
             settings.MaximumChunkBytes > 0 &&
             settings.MaximumChunkBytes % sizeof(short) == 0 &&
@@ -58,11 +58,11 @@ internal sealed class AudioChatService(
                 : "AudioChat settings are invalid. Use 16 kHz PCM16 mono and positive STT/VAD limits.";
 
         return new AudioChatRuntimeReadiness(
-            whisper.IsReady && piper.IsReady && settingsIssue is null,
+            whisper.IsReady && tts.IsReady && settingsIssue is null,
             whisper.IsReady,
             whisper.Issue,
-            piper.IsReady,
-            piper.Issue,
+            tts.IsReady,
+            tts.Issue,
             settingsIssue,
             settings.SampleRate,
             settings.MaximumChunkBytes,
@@ -86,7 +86,7 @@ internal sealed class AudioChatService(
         var readiness = Readiness();
         if (!readiness.IsReady)
         {
-            var issues = new[] { readiness.WhisperIssue, readiness.PiperIssue, readiness.ConfigurationIssue }
+            var issues = new[] { readiness.WhisperIssue, readiness.TtsIssue, readiness.ConfigurationIssue }
                 .Where(issue => !string.IsNullOrWhiteSpace(issue));
             throw new InvalidOperationException(string.Join(" ", issues));
         }
@@ -551,6 +551,46 @@ internal sealed class AudioChatService(
                     VisemeFrames: synthesis.VisemeFrames),
                 cancellationToken)
             .ConfigureAwait(false);
+        if (synthesis.VisemeFramesTask is not null)
+        {
+            _ = PublishVisemeUpdateAsync(
+                session,
+                turnId,
+                sequence,
+                synthesis.VisemeFramesTask,
+                cancellationToken);
+        }
+    }
+
+    private async Task PublishVisemeUpdateAsync(
+        AudioSession session,
+        Guid turnId,
+        int sequence,
+        Task<IReadOnlyList<AudioChatVisemeFrame>> framesTask,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var frames = await framesTask.ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+                return;
+            await hubContext.Clients.Client(session.ConnectionId)
+                .SendAsync(
+                    "AudioChat_VisemeUpdate",
+                    new AudioChatVisemeUpdate(session.Id, turnId, sequence, frames),
+                    CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                exception,
+                "Could not publish late viseme frames for turn {TurnId}.",
+                turnId);
+        }
     }
 
     private async Task SendLanguageChangedAsync(
@@ -675,9 +715,11 @@ internal sealed class AudioChatService(
             settings.Volume > 2 ||
             !double.IsFinite(settings.SentenceSilence) ||
             settings.SentenceSilence < 0 ||
-            settings.SentenceSilence > 5)
+            settings.SentenceSilence > 5 ||
+            settings.InferenceSteps < 1 ||
+            settings.InferenceSteps > 100)
             throw new ArgumentException(
-                "Piper synthesis settings are outside the supported ranges.",
+                "Supertonic synthesis settings are outside the supported ranges.",
                 "SynthesisSettings");
     }
 

@@ -50,3 +50,9 @@ Studio emits one atomic `AudioChat_AudioChunk` containing the WAV bytes and 15-c
 Cues are ordered, non-overlapping intervals whose bounds are validated against the WAV duration. The terminal schedules them against `AudioContext.currentTime` for the decoded WAV, keyed by `sessionId`, `turnId`, and `sequence`; it never uses SignalR arrival time or the server clock. When playback stops or a turn/session ends, the client returns all GLB morphs to neutral. Legacy `visemeCues` remains nullable for older consumers.
 
 The avatar renderer accepts the canonical Oculus names or the explicit GNM alias set for the bundled model. Missing required channels are a configuration error, not an energy/jaw fallback.
+
+## Avatar body-pose invariant
+
+Avatar body poses must come from assets already embedded in and validated for the loaded GLB. The renderer must not replace or invent shoulder, clavicle, upper-arm, forearm, hand, spine, neck, or head rotations with hand-tuned Euler offsets or with values from a different rig. This includes poses documented for Mixamo, Ready Player Me, or other skeletons: their local axes and bind rotations are not directly compatible with Rocketbox Bip01.
+
+For a Rocketbox model, a body animation is permitted only when the animation tracks are present in the same GLB and every target has been matched and validated against that GLB's skeleton. The bundled female and male Rocketbox models contain their matching native `idle` clip; the renderer selects that embedded clip by name, duration, and non-empty tracks. Models without a valid embedded idle clip remain in their bind pose. Facial morphs, lip sync, and audio playback continue independently.

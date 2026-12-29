@@ -16,7 +16,7 @@ public sealed record AudioChatStartRequest(
     string? DefaultLocale = null,
     AudioChatSynthesisSettings? SynthesisSettings = null);
 
-/// <summary>Configures the complete Piper synthesis parameter set for one audio-chat session.</summary>
+/// <summary>Configures the complete Supertonic synthesis parameter set for one audio-chat session.</summary>
 /// <param name="SpeakerId">The optional speaker index for multi-speaker models.</param>
 /// <param name="LengthScale">The duration multiplier; values above one speak more slowly.</param>
 /// <param name="NoiseScale">The stochastic phoneme noise amount.</param>
@@ -31,7 +31,8 @@ public sealed record AudioChatSynthesisSettings(
     double NoiseWScale = 0.333,
     bool NormalizeAudio = true,
     double Volume = 1,
-    double SentenceSilence = 0);
+    double SentenceSilence = 0,
+    int InferenceSteps = 4);
 
 /// <summary>Contains one little-endian, signed 16-bit mono PCM microphone chunk.</summary>
 /// <param name="SessionId">The active audio-chat session.</param>
@@ -53,8 +54,8 @@ public sealed record AudioChatRuntimeReadiness(
     bool IsReady,
     bool WhisperReady,
     string? WhisperIssue,
-    bool PiperReady,
-    string? PiperIssue,
+    bool TtsReady,
+    string? TtsIssue,
     string? ConfigurationIssue,
     int SampleRate,
     int MaximumChunkBytes,
@@ -115,6 +116,13 @@ public sealed record AudioChatAudioChunk(
     string? Locale = null,
     long LanguageGeneration = 0,
     IReadOnlyList<AudioChatVisemeFrame>? VisemeFrames = null);
+
+/// <summary>Replaces the viseme timeline for audio that has already started playing.</summary>
+public sealed record AudioChatVisemeUpdate(
+    Guid SessionId,
+    Guid TurnId,
+    int Sequence,
+    IReadOnlyList<AudioChatVisemeFrame> VisemeFrames);
 
 /// <summary>One normalized mouth-shape interval on an audio-chunk-relative timeline.</summary>
 /// <param name="OffsetMilliseconds">The interval start from the associated WAV chunk's beginning.</param>

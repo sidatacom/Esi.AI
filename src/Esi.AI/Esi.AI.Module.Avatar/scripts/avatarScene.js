@@ -3,6 +3,7 @@
 // References: https://threejs.org/docs/pages/Box3.html
 import {
     AmbientLight,
+    AnimationMixer,
     Box3,
     Color,
     DirectionalLight,
@@ -50,6 +51,7 @@ const morphTargetAliases = Object.freeze({
     viseme_U: ["viseme_U", "vowel_OO", "viseme_WQ"]
 });
 const speakingFrameIntervalMilliseconds = 1000 / 30;
+const idleFrameIntervalMilliseconds = 1000 / 12;
 const audioLeadSeconds = 0.02;
 
 function getModelUrl(modelPath) {
@@ -135,17 +137,26 @@ function resize(state) {
 }
 
 export function renderWhileSpeaking(state, time) {
-    if (!state.playback) {
-        state.animationFrame = null;
-        return;
-    }
-
-    state.animationFrame = requestAnimationFrame((nextTime) => renderWhileSpeaking(state, nextTime));
-    if (time - state.lastRenderTime < speakingFrameIntervalMilliseconds) {
+    state.animationFrame = requestAnimationFrame((nextTime) =>
+        renderWhileSpeaking(state, nextTime));
+    const interval = state.playback
+        ? speakingFrameIntervalMilliseconds
+        : idleFrameIntervalMilliseconds;
+    if (time - state.lastRenderTime < interval) {
         return;
     }
 
     state.lastRenderTime = time;
+    const animationDeltaSeconds = state.lastAnimationTime === null
+        ? 0
+        : Math.min((time - state.lastAnimationTime) / 1000, 0.1);
+    state.lastAnimationTime = time;
+    state.animationMixer?.update(animationDeltaSeconds);
+    if (!state.playback) {
+        state.renderer.render(state.scene, state.camera);
+        return;
+    }
+
     const playbackTime = state.audioContext.currentTime - state.playback.startTime;
     if (playbackTime < 0) {
         applyVisemeWeights(state, createNeutralWeights());
@@ -241,6 +252,13 @@ function resetMouth(state) {
     applyVisemeWeights(state, createNeutralWeights());
 }
 
+export function findIdleClip(animations) {
+    return animations.find((animation) =>
+        animation.name === "idle" &&
+        animation.duration > 0 &&
+        animation.tracks.length > 0) ?? null;
+}
+
 export async function initialize(canvasId, modelPath) {
     const canvas = document.getElementById(canvasId);
     if (!(canvas instanceof HTMLCanvasElement)) {
@@ -290,6 +308,9 @@ export async function initialize(canvasId, modelPath) {
         const fittedBounds = new Box3().setFromObject(model);
         const modelSize = fittedBounds.getSize(new Vector3());
         const modelCenter = fittedBounds.getCenter(new Vector3());
+        const idleClip = findIdleClip(gltf.animations);
+        const animationMixer = idleClip ? new AnimationMixer(model) : null;
+        animationMixer?.clipAction(idleClip).play();
 
         const state = {
             canvas,
@@ -300,9 +321,11 @@ export async function initialize(canvasId, modelPath) {
             modelCenter,
             speaking: false,
             visemeMorphs: findVisemeMorphs(model),
+            animationMixer,
             resizeObserver: null,
             animationFrame: null,
             lastRenderTime: 0,
+            lastAnimationTime: null,
             audioContext: null,
             playback: null,
             playbackToken: 0,
@@ -313,6 +336,8 @@ export async function initialize(canvasId, modelPath) {
         resizeObserver.observe(canvas);
         resize(state);
         scenes.set(canvasId, state);
+        state.animationFrame = requestAnimationFrame((time) =>
+            renderWhileSpeaking(state, time));
 
         return true;
     } catch (error) {
@@ -346,6 +371,7 @@ export async function playAudioWithVisemes(
     if (!state) {
         throw new Error("The avatar scene is not initialized.");
     }
+
     if (!(Number.isSafeInteger(generation) && generation > 0)) {
         throw new Error("The audio generation must be a positive integer.");
     }
@@ -385,6 +411,8 @@ export async function playAudioWithVisemes(
         source.onended = () => {
             if (state.playback === playback && state.lastGeneration === generation) {
                 resetPlayback(state, true);
+                state.animationFrame = requestAnimationFrame((time) =>
+                    renderWhileSpeaking(state, time));
             } else {
                 resolve(false);
             }
@@ -396,6 +424,29 @@ export async function playAudioWithVisemes(
     });
 }
 
+export function updateVisemeFrames(canvasId, frames) {
+    const state = scenes.get(canvasId);
+    if (!state ||
+        !state.playback ||
+        !Array.isArray(frames) ||
+        frames.length === 0) {
+        return false;
+    }
+
+    return replacePlaybackFrames(state, frames);
+}
+
+export function replacePlaybackFrames(state, frames) {
+    if (!state.playback || !Array.isArray(frames) || frames.length === 0) {
+        return false;
+    }
+    const duration = state.playback.frames.at(-1).offsetMilliseconds +
+        state.playback.frames.at(-1).durationMilliseconds;
+    validateFrames(frames, duration);
+    state.playback.frames = frames;
+    return true;
+}
+
 export function stopAudio(canvasId, generation = null) {
     const state = scenes.get(canvasId);
     if (!state || (generation !== null && state.lastGeneration !== generation)) {
@@ -404,6 +455,10 @@ export function stopAudio(canvasId, generation = null) {
 
     resetPlayback(state);
     state.playbackToken++;
+    if (state.animationFrame === null) {
+        state.animationFrame = requestAnimationFrame((time) =>
+            renderWhileSpeaking(state, time));
+    }
     return true;
 }
 
@@ -461,6 +516,7 @@ export function dispose(canvasId) {
     resetPlayback(state);
     state.playbackToken++;
     state.audioContext?.close();
+    state.animationMixer?.stopAllAction();
 
     state.resizeObserver.disconnect();
     state.scene.traverse((object) => {
