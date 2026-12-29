@@ -542,8 +542,24 @@
             Override in subclasses that expose additional template parameters.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.HasDataPointClickCallback">
+            <summary>
+            Returns <see langword="true"/> when this chart exposes a data-point click callback.
+            </summary>
+        </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.OnAfterRenderAsync(System.Boolean)">
             <inheritdoc />
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.HandleDataPointClickAsync(System.Int32)">
+            <summary>
+            Routes a data-point activation from JavaScript to the chart-specific callback.
+            </summary>
+            <param name="index">Index of the activated data point in the chart data collection.</param>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.InvokeDataPointClickAsync(System.Int32)">
+            <summary>
+            Invokes the chart-specific data-point callback for the supplied index.
+            </summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentChartBase.UpdateTooltipContextAsync(System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
             <summary>
@@ -623,6 +639,18 @@
             Gets or sets the fixed height of each individual bar in pixels.
             When not set, the bar height is calculated automatically.
             </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGanttChart.OnDataPointClick">
+            <summary>
+            Gets or sets the callback invoked when a Gantt chart data point is activated by mouse or keyboard.
+            The callback receives the matching item from <see cref="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGanttChart.ChartData"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGanttChart.HasDataPointClickCallback">
+            <inheritdoc />
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGanttChart.InvokeDataPointClickAsync(System.Int32)">
+            <inheritdoc />
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.Charts.FluentGaugeChart">
             <summary>

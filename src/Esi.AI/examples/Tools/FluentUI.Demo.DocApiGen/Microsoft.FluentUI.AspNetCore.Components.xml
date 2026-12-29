@@ -2016,6 +2016,9 @@
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentCompoundButton.StyleValue">
             <summary />
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentCompoundButton.IsIconOnly">
+            <summary />
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentCompoundButton.Autofocus">
             <inheritdoc cref="P:Microsoft.FluentUI.AspNetCore.Components.IFluentComponentAutofocus.Autofocus" />
         </member>
@@ -2583,6 +2586,84 @@
             Returns the SVG polygon points attribute for a regular hexagon centered at (<paramref name="cx"/>, <paramref name="cy"/>).
             </summary>
         </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels">
+            <summary>
+            Computes a human-readable name (e.g. "dark red") from a hexadecimal color,
+            using its hue, saturation and brightness.
+            The words are in English by default and can be replaced to support other languages.
+            </summary>
+            <example>
+            <code>
+            var labels = new ColorPickerLabels { ColorRed = "rouge", ShadeDark = "foncé", Format = "{1} {0}" };
+            labels.GetLabel("#B61C1C"); // "rouge foncé"
+            </code>
+            </example>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.Format">
+            <summary>
+            Gets or sets the format used to combine a shade and a hue,
+            where <c>{0}</c> is the shade and <c>{1}</c> is the hue.
+            Default is "{0} {1}" (e.g. "dark red").
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorRed">
+            <summary>Gets or sets the name of the red hue.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorOrange">
+            <summary>Gets or sets the name of the orange hue.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorYellow">
+            <summary>Gets or sets the name of the yellow hue.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorGreen">
+            <summary>Gets or sets the name of the green hue.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorCyan">
+            <summary>Gets or sets the name of the cyan hue.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorBlue">
+            <summary>Gets or sets the name of the blue hue.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorPurple">
+            <summary>Gets or sets the name of the purple hue.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorPink">
+            <summary>Gets or sets the name of the pink hue.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorBrown">
+            <summary>Gets or sets the name of the brown color (dark orange or yellow).</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorWhite">
+            <summary>Gets or sets the name of the white color.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorGray">
+            <summary>Gets or sets the name of the gray color.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ColorBlack">
+            <summary>Gets or sets the name of the black color.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ShadePale">
+            <summary>Gets or sets the shade of a very light, low saturated color.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ShadeLight">
+            <summary>Gets or sets the shade of a light color.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ShadeDark">
+            <summary>Gets or sets the shade of a dark color.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.ShadeMuted">
+            <summary>Gets or sets the shade of a grayish color.</summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.GetLabel(System.String)">
+            <summary>
+            Gets a human-readable name of the specified color (e.g. "#B61C1C" returns "dark red").
+            </summary>
+            <param name="hexColor">The hexadecimal color (e.g. "#FF0000").</param>
+            <returns>The color name, or <paramref name="hexColor"/> when it is not a valid "#RRGGBB" color.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.Combine(System.String,System.String)">
+            <summary />
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker">
             <summary>
             The ColorPicker component is used to select a color from a palette.
@@ -2633,6 +2714,7 @@
             Gets or sets the custom color palette to display in the Swatch or ColorWheel view.
             If not set, the default palette will be used.
             The palette should contain hex color strings (e.g. "#FF0000").
+            The color wheel displays only the first 127 entries.
             </summary>
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker.FindClosestColor">
@@ -2643,11 +2725,22 @@
             Default is true.
             </summary>
         </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker.IsSelectedColor(System.String)">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker.ColorLabel">
             <summary>
-            Determines whether the specified color is the currently selected color.
-            When <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker.FindClosestColor"/> is enabled and the selected color is not in the palette,
-            the closest matching color will be highlighted instead.
+            Gets or sets the function returning the accessible name of a color (announced by screen readers)
+            in the Swatch or ColorWheel view. It receives the hex color (e.g. "#B61C1C").
+            If not set, an English name is computed by <see cref="M:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels.GetLabel(System.String)"/> (e.g. "dark red").
+            To localize the names, set the words of a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.ColorPickerLabels"/> instance and use its <c>GetLabel</c> method.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker.GetSelectedIndex(System.Collections.Generic.IReadOnlyList{System.String},System.Int32)">
+            <summary>
+            Gets the index of the selected or closest color among the rendered entries.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker.GetColorLabel(System.String)">
+            <summary>
+            Gets the accessible name of the specified color.
             </summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView)">
@@ -2705,8 +2798,8 @@
             ○ Match if at the beginning of the string.<br/>
             ○ Match '#'.<br/>
             ○ Match with 2 alternative expressions.<br/>
-                ○ Match a character in the set [0-9A-Fa-f] exactly 3 times.<br/>
-                ○ Match a character in the set [0-9A-Fa-f] exactly 6 times.<br/>
+                ○ Match a hexadecimal digit exactly 3 times.<br/>
+                ○ Match a hexadecimal digit exactly 6 times.<br/>
             ○ Match if at the end of the string or if before an ending newline.<br/>
             </code>
             </remarks>
@@ -2764,6 +2857,12 @@
             Gets or sets a value indicating whether to find the closest color in the palette
             when the current value does not exactly match any palette color.
             Default is true.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentColorPickerInput.ColorLabel">
+            <summary>
+            Gets or sets the function returning the accessible name of a color in the popover picker.
+            See <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentColorPicker.ColorLabel"/>.
             </summary>
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentColorPickerInput.HideTextInput">
@@ -2950,11 +3049,13 @@
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.InitialSortDirection">
             <summary>
             Gets or sets the initial sort direction, applied when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.IsDefaultSortColumn"/> is <c>true</c>.
+            Use <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/> instead, which makes the grid ignore this parameter.
             </summary>
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.IsDefaultSortColumn">
             <summary>
             Gets or sets a value indicating whether this column should be sorted by default.
+            Use <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/> instead, which makes the grid ignore this parameter.
             </summary>
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.PlaceholderTemplate">
@@ -3319,6 +3420,35 @@
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.DataGridSortColumn`1.Direction">
             <summary>
             Gets the direction the column is sorted in.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.DataGridSortDefinition">
+            <summary>
+            Defines one level of a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1"/>'s <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/>.
+            It names its column rather than referencing it, so a sort can be defined before the grid has rendered its columns.
+            </summary>
+            <param name="ColumnIdOrTitle">The <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.ColumnId"/> of the column to sort by, or its
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.Title"/> when the column has no <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.ColumnId"/>. A column
+            that has one is not found by its title. The comparison is case-sensitive. It cannot be empty.</param>
+            <param name="Direction">The direction to sort in. <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortDirection.Auto"/> sorts ascending.</param>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.DataGridSortDefinition.#ctor(System.String,Microsoft.FluentUI.AspNetCore.Components.DataGridSortDirection)">
+            <summary>
+            Defines one level of a <see cref="T:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1"/>'s <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/>.
+            It names its column rather than referencing it, so a sort can be defined before the grid has rendered its columns.
+            </summary>
+            <param name="ColumnIdOrTitle">The <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.ColumnId"/> of the column to sort by, or its
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.Title"/> when the column has no <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.ColumnId"/>. A column
+            that has one is not found by its title. The comparison is case-sensitive. It cannot be empty.</param>
+            <param name="Direction">The direction to sort in. <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortDirection.Auto"/> sorts ascending.</param>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.DataGridSortDefinition.Direction">
+            <summary>The direction to sort in. <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortDirection.Auto"/> sorts ascending.</summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.DataGridSortDefinition.ColumnIdOrTitle">
+            <summary>
+            Gets the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.ColumnId"/> of the column to sort by, or its
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.Title"/> when the column has no <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.ColumnId"/>.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.GridSort`1">
@@ -3995,6 +4125,12 @@
             based on your data set size and user experience requirements is recommended. The default value is 3.
             </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.MaxItemCount">
+            <summary>
+            This is applicable only when using <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.Virtualize"/>. It defines the maximum number of items
+            that can be rendered, even when the viewport would otherwise require more items.
+            </summary>
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ItemSize">
             <summary>
             This is applicable only when using <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.Virtualize"/>. It defines an expected height in pixels for
@@ -4196,6 +4332,20 @@
              rather than in the column header options popup.
              </summary>
         </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort">
+             <summary>
+             Gets or sets the sort the grid starts with, in priority order: the first entry is the primary sort. Only one
+             column is sorted on unless <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.SortMode"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortMode.Multiple"/>.
+            
+             The sort is applied before the data is requested for the first time, and is what <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResetSortAsync"/>
+             returns to. Changing it later only changes the latter; it does not sort a grid that is already displayed.
+            
+             When this is set, <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.IsDefaultSortColumn"/> and
+             <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.InitialSortDirection"/> are ignored, so an empty collection leaves the grid
+             unsorted. Entries that do not match a column of the grid, or whose column has no
+             <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.SortBy"/> to sort with, are skipped.
+             </summary>
+        </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ShowMultiSortActions">
              <summary>
              Gets or sets whether the column headers offer the multi-column sort actions when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.SortMode"/> is
@@ -4325,10 +4475,9 @@
             and is empty when the grid is not sorted.
             </summary>
         </member>
-        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.HasDeclaredSort">
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.HasDefaultSort">
             <summary>
-            Gets whether any column declares a sort through <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.IsDefaultSortColumn"/>, which
-            is what <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResetSortAsync"/> goes back to.
+            Gets whether the grid has a default sort, which is what <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResetSortAsync"/> goes back to.
             </summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.GetSortLevel(Microsoft.FluentUI.AspNetCore.Components.ColumnBase{`0})">
@@ -4373,8 +4522,8 @@
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.CollapseSortLevelsForSingleSortMode">
             <summary>
             Drops every sort level but the first from the current sort while <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.SortMode"/> is not
-            <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortMode.Multiple"/>. What the columns declare is left alone: it belongs to the columns,
-            not to the mode, so switching to Multiple again restores the declared sort in full.
+            <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortMode.Multiple"/>. The default sort is left alone: it does not depend on the mode, so
+            resetting the sort after switching to Multiple again restores it in full.
             </summary>
             <returns><see langword="true"/> when the current sort changed and the data has to be re-queried.</returns>
         </member>
@@ -4396,12 +4545,19 @@
             Clears the reference before awaiting cleanup to prevent duplicate disposal.
             </summary>
         </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.RebuildDeclaredSort">
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.RebuildDefaultSort">
             <summary>
-            Replaces the sort declared by the columns with the one just collected, so that it only ever names columns the
-            grid currently holds. Without it a column that was removed, or recreated as a new component instance, stays in
-            the collection and <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResetSortAsync"/> restores a detached column, which then reaches
-            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.OnSortChanged"/> and <see cref="T:Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest`1"/>.
+            Replaces the default sort with the one given by <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/>, or else the one the columns just
+            declared, so that it only ever names columns the grid currently holds. Without it a column that was removed, or
+            recreated as a new component instance, stays in the collection and <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResetSortAsync"/> restores a
+            detached column, which then reaches <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.OnSortChanged"/> and
+            <see cref="T:Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest`1"/>.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResolveDefaultSort(System.Collections.Generic.IReadOnlyList{Microsoft.FluentUI.AspNetCore.Components.DataGridSortDefinition})">
+            <summary>
+            Resolves the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/> to the grid's columns, dropping the levels that cannot be applied rather
+            than failing the render, because the columns they name may be rendered conditionally.
             </summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ValidateAndComputePinnedColumns">
@@ -4534,17 +4690,15 @@
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ClearSortAsync">
             <summary>
-            Removes every sort level, leaving the grid unsorted. The sort declared by the columns through
-            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.IsDefaultSortColumn"/> is not restored; use <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResetSortAsync"/>
-            for that.
+            Removes every sort level, leaving the grid unsorted. The <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/> is not restored; use
+            <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResetSortAsync"/> for that.
             </summary>
             <returns>A <see cref="T:System.Threading.Tasks.Task"/> representing the completion of the operation.</returns>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.ResetSortAsync">
             <summary>
-            Restores the sort declared by the columns through <see cref="P:Microsoft.FluentUI.AspNetCore.Components.ColumnBase`1.IsDefaultSortColumn"/>,
-            leaving the grid unsorted when no column declares one. This is what removing the last sort level and the
-            Shift+S shortcut do.
+            Restores the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/>, leaving the grid unsorted when there is none. This is what removing the
+            last sort level and the Shift+S shortcut do.
             </summary>
             <returns>A <see cref="T:System.Threading.Tasks.Task"/> representing the completion of the operation.</returns>
         </member>
@@ -4569,8 +4723,8 @@
              Removes the specified <paramref name="column"/> from the grid's sort.
             
              With <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.SortMode"/> set to <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortMode.Multiple"/>, the other sort levels are kept and
-             the sort declared by the columns is restored once the last level is removed. Otherwise the sort declared by the
-             columns is restored right away, and a default sort column is not removed.
+             the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/> is restored once the last level is removed. Otherwise the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/>
+             is restored right away, and the column it sorts by is not removed.
              </summary>
              <param name="column">The column to stop sorting by.</param>
              <returns>A <see cref="T:System.Threading.Tasks.Task"/> representing the completion of the operation.</returns>
@@ -4579,9 +4733,15 @@
             <summary>
             Removes the grid's sort on double click for the currently sorted column if it's not a default sort column.
             With <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.SortMode"/> set to <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortMode.Multiple"/>, every sort level is removed and the
-            sort declared by the columns is restored.
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.DefaultSort"/> is restored.
             </summary>
             <returns>A <see cref="T:System.Threading.Tasks.Task"/> representing the completion of the operation.</returns>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.IsSingleModeDefaultSortColumn(Microsoft.FluentUI.AspNetCore.Components.ColumnBase{`0})">
+            <summary>
+            Gets whether the sort on the specified column is the default one, which cannot be removed while
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.SortMode"/> is <see cref="F:Microsoft.FluentUI.AspNetCore.Components.DataGridSortMode.Single"/>.
+            </summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid`1.UpdateSortAnnouncement">
             <summary>
@@ -5742,7 +5902,7 @@
             <param name="value"></param>
             <returns></returns>
         </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentCalendar`1.SetFirstFocusableAsync">
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentCalendar`1.FocusSelectionOnNextRender">
             <summary />
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentCalendar`1.AutofocusBySelector">
@@ -7710,6 +7870,11 @@
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDivider.ChildContent">
             <summary>
             Gets or sets the content to be shown.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDivider.NavOwner">
+            <summary>
+            Gets or sets the parent navigation component when the divider is rendered inside a FluentNav.
             </summary>
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentDivider.Tooltip">
@@ -13378,18 +13543,6 @@
             Formats the value as a string using the configured <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Culture"/>.
             </summary>
         </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.IncrementValue">
-            <summary>
-            Increments the current value by the defined <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Step"/>.
-            If the new value exceeds <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Max"/>, it will be set to <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Max"/>.
-            </summary>
-        </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.DecrementValue">
-            <summary>
-            Decrements the current value by the defined <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Step"/>.
-            If the new value is less than <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Min"/>, it will be set to <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Min"/>.
-            </summary>
-        </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.ApplyNumberMaskAsync">
             <summary>
             Applies the number mask to the input element using JavaScript interop.
@@ -13400,12 +13553,6 @@
             <summary>
             Removes all characters that are not ASCII digits, the decimal separator, or the negative sign.
             This ensures reliable parsing regardless of the current culture or which Unicode character the browser uses for group separators.
-            </summary>
-        </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.RoundIfDecimal(`0)">
-            <summary>
-            Rounds the value to the number of decimal digits defined by the current <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Culture"/>.
-            This avoids floating-point precision errors (e.g. 0.3 - 0.1 = 0.19999999999999998).
             </summary>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.TryParse(System.String,System.IFormatProvider,`0@)">
@@ -13432,16 +13579,6 @@
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.IsGreaterThan(`0,`0)">
             <summary>
             Returns true if <paramref name="a"/> is strictly greater than <paramref name="b"/>.
-            </summary>
-        </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Add(`0,`0)">
-            <summary>
-            Adds two values of type <typeparamref name="TValue"/> by converting them to double for the addition and then back to <typeparamref name="TValue"/>.
-            </summary>
-        </member>
-        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInput`1.Subtract(`0,`0)">
-            <summary>
-            Subtracts two values of type <typeparamref name="TValue"/> by converting them to double for the subtraction and then back to <typeparamref name="TValue"/>.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.FluentNumberInputCultureInfo">
@@ -13610,6 +13747,180 @@
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflow`1.OverflowRaisedAsync(Microsoft.FluentUI.AspNetCore.Components.OverflowItem[])">
             <summary />
         </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1">
+            <summary>
+            Displays as many items as the available space allows, and lists the hidden items
+            in a popup that the user opens or closes by clicking or hovering over the overflow button.
+            In <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Manual"/> mode, the overflow button only raises <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnMoreClick"/>
+            and the popup is opened or closed by code.
+            </summary>
+            <typeparam name="TItem">The type of the source items.</typeparam>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OverflowTemplate">
+            <summary>
+            Gets or sets the content of the popup, displaying the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.OverflowContext`1.Items"/> elements.
+            By default, the popup lists the text of each hidden item.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.VisibleOnLoad">
+            <summary>
+            Gets or sets whether overflow items are visible immediately on load.
+            Set to <see langword="false"/> to hide items until the component is fully loaded,
+            preventing a flickering effect. Defaults to <see langword="true"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.MoreTemplate">
+            <summary>
+            Gets or sets the content of the overflow button.
+            This content is rendered inside a native button: do not include interactive elements.
+            By default, a badge displays the number of hidden items.
+            The button's accessible name is provided automatically, including with a custom template.
+            Customize it through the localizer using the <c>OverflowPopup_MoreButtonLabel</c> resource.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnMoreClick">
+            <summary>
+            Gets or sets the callback invoked when the overflow button is clicked or activated with the keyboard.
+            The event arguments provide the mouse event, the <see cref="T:Microsoft.FluentUI.AspNetCore.Components.OverflowContext`1"/>, and methods to open or close the popup.
+            In <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Click"/> and <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.MouseOver"/> modes, the popup is opened or closed by the browser.
+            In <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Manual"/> mode, the popup is only opened or closed by code.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnPopupToggle">
+            <summary>
+            Gets or sets the callback invoked when the popup is opened (<see langword="true"/>) or closed (<see langword="false"/>),
+            whatever the cause: the overflow button, the Escape key, a click outside the popup, or code.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.TriggerMode">
+            <summary>
+            Gets or sets how the overflow popup is opened and closed.
+            Defaults to <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Click"/>.
+            In <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.MouseOver"/> mode, a short closing delay lets the mouse move
+            between the button and the popup. It closes when the mouse leaves both (unless the focus is inside the popup),
+            or when Escape is pressed.
+            Clicking and keyboard activation remain available in both modes.
+            In <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Manual"/> mode, the overflow button only raises <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnMoreClick"/>:
+            use <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.ShowPopupAsync"/>, <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.HidePopupAsync"/> or <see cref="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.TogglePopupAsync"/> to open or close the popup.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OverflowSync">
+            <summary>
+            Gets or sets whether overflow changes are automatically synchronized with Blazor. Defaults to <see langword="true"/>.
+            When <see langword="false"/>, JavaScript still updates the default presentation and an empty <c>target="count"</c> element,
+            but C# state and custom templates only update when <see cref="M:Microsoft.FluentUI.AspNetCore.Components.OverflowContext`1.RefreshAsync"/> is called explicitly.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.Orientation">
+            <summary>
+            Gets or sets the orientation of the items flow.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.Items">
+            <summary>
+            Gets or sets the source items, in display order.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.MaxRenderedItems">
+            <summary>
+            Gets or sets the maximum number of source items rendered for measurement when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.Items"/> is supplied.
+            Remaining source items are included in the typed overflow context without being rendered.
+            Values less than or equal to zero are unlimited. Defaults to zero.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.Selector">
+            <summary>
+            Gets or sets the CSS selector of direct children to include in overflow.
+            Applies only when Items is not supplied. Null or empty selects all direct children.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.ItemTemplate">
+            <summary>
+            Gets or sets the item template. Each item must produce exactly one root HTML element.
+            Used when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.Items"/> is supplied.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.ItemText">
+            <summary>
+            Gets or sets the text displayed by the default popup for the items not rendered (see <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.MaxRenderedItems"/>).
+            Defaults to the string representation of each source item. Rendered items display their text content.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnOverflowRaised">
+            <summary>
+            Event raised when overflow items change.
+            Not raised when <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OverflowSync"/> is <see langword="false"/>, including during an explicit context refresh.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.ChildContent">
+            <summary>
+            Gets or sets direct child content, rendered once when Items is not supplied.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.ItemsOverflow">
+            <summary>
+            Gets the rendered overflow records returned by the web component.
+            Typed source items, including those omitted from the DOM, are available through the template context's Items.
+            When <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OverflowSync"/> is false, this is the last synchronized snapshot.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OverflowCount">
+            <summary>
+            Gets the total number of overflowed items.
+            When <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OverflowSync"/> is false, this is the last synchronized snapshot.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.IdMoreButton">
+            <summary>
+            Gets the unique identifier associated to the more button ([Id]-more).
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.UseTooltipService">
+            <summary>
+            Obsolete: Overflow no longer requires the TooltipService.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.RefreshAsync">
+            <summary>
+            Obsolete: Overflow recalculation is automatic.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.RefreshContextAsync">
+            <summary>
+            Refreshes the overflow context by retrieving the latest overflow state from the web component.
+            Called by OverflowContext.RefreshAsync().
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.ShowPopupAsync">
+            <summary>
+            Opens the overflow popup. Nothing happens while no item overflows.
+            Requires an interactive render mode.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.HidePopupAsync">
+            <summary>
+            Closes the overflow popup.
+            Requires an interactive render mode.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.TogglePopupAsync">
+            <summary>
+            Opens the overflow popup if it is closed, or closes it if it is opened.
+            Requires an interactive render mode.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.StyleValue">
+            <summary />
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnParametersSet">
+            <inheritdoc />
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.OverflowContext`1">
             <summary>
             Provides the complete typed overflow collection and its trigger identifier to templates.
@@ -13636,6 +13947,13 @@
             Gets the identifier of the overflow trigger, suitable for anchoring a popup.
             </summary>
         </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.OverflowContext`1.RefreshAsync">
+            <summary>
+            Updates this context and its component's C# state from the latest completed browser measurement.
+            Use after disabling automatic synchronization with <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OverflowSync"/>.
+            Does not raise <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnOverflowRaised"/>. Requires an interactive render mode.
+            </summary>
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.OverflowItem">
             <summary>
             Represents an item hidden by overflow handling.
@@ -13654,6 +13972,44 @@
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.OverflowItem.Index">
             <summary>
             Gets the index of the overflow item.
+            </summary>
+        </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1">
+            <summary>
+            Provides data for the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnMoreClick"/> event,
+            and methods to open or close the overflow popup.
+            </summary>
+            <typeparam name="TItem">The type of the source items.</typeparam>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.#ctor(Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup{`0},Microsoft.AspNetCore.Components.Web.MouseEventArgs,Microsoft.FluentUI.AspNetCore.Components.OverflowContext{`0})">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.MouseEventArgs">
+            <summary>
+            Gets the mouse event arguments of the click on the overflow button (e.g. pressed modifier keys).
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.Context">
+            <summary>
+            Gets the overflowed items and the identifier of the overflow button.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.ShowPopupAsync">
+            <summary>
+            Opens the overflow popup.
+            In <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Click"/> and <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.MouseOver"/> modes,
+            the browser has already toggled the popup when this event is raised: these methods are mainly useful
+            in <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Manual"/> mode.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.HidePopupAsync">
+            <summary>
+            Closes the overflow popup.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.TogglePopupAsync">
+            <summary>
+            Opens the overflow popup if it is closed, or closes it if it is opened.
             </summary>
         </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.FluentOverlay">
@@ -14549,6 +14905,116 @@
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentRatingDisplay.OnInitializedAsync">
             <summary />
         </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander">
+            <summary>
+            Presents a setting, similar to the tiles in the Windows 11 settings app, by separating its informational content,
+            main action and optional expandable panel.
+            When <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.ChildContent"/> is provided, an expand/collapse button is displayed.
+            The panel can contain nested <see cref="T:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander"/> components.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.#ctor(Microsoft.FluentUI.AspNetCore.Components.LibraryConfiguration)">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.ClassValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.StyleValue">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.IsExpandable">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.HasLink">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.HasTitle">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.HasDescription">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.TitleId">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.DescriptionId">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.PanelId">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.AccessibleName">
+            <summary />
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Icon">
+            <summary>
+            Gets or sets the optional leading icon (on the left in LTR, on the right in RTL).
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Title">
+            <summary>
+            Gets or sets the setting title.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Description">
+            <summary>
+            Gets or sets the optional description displayed below the title.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.DescriptionTemplate">
+            <summary>
+            Gets or sets the optional description content displayed below the title.
+            It takes precedence over <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Description"/>.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.ActionTemplate">
+            <summary>
+            Gets or sets the trailing action (e.g. a switch, button or dropdown).
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.ChildContent">
+            <summary>
+            Gets or sets the expandable panel content, including nested settings expanders.
+            When set, the expand/collapse button is displayed.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Expanded">
+            <summary>
+            Gets or sets whether the panel is expanded. Defaults to false.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.ExpandedChanged">
+            <summary>
+            Raised when the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Expanded"/> state changes.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Disabled">
+            <summary>
+            Gets or sets whether the component is disabled. Defaults to false.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.ExpandButtonLabel">
+            <summary>
+            Gets or sets the accessible name of the expand/collapse button.
+            When not set, the <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Title"/> is used.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Href">
+            <summary>
+            Gets or sets a URL. When set, the whole header becomes a link and an "open" icon is displayed at the end.
+            </summary>
+        </member>
+        <member name="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Target">
+            <summary>
+            Gets or sets the link target (e.g. <c>LinkTarget.Blank</c>) used with <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.Href"/>.
+            </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.HeaderClickAsync(Microsoft.AspNetCore.Components.Web.MouseEventArgs)">
+            <summary />
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentSettingsExpander.ToggleAsync(Microsoft.AspNetCore.Components.Web.MouseEventArgs)">
+            <summary />
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.FluentSkeleton">
             <summary>
             Represents a skeleton loading component that provides visual placeholders for content while it is being loaded.
@@ -14786,6 +15252,9 @@
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentSlider`1.OnInitializedAsync">
             <summary />
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentSlider`1.OnAfterRenderAsync(System.Boolean)">
+            <inheritdoc cref="M:Microsoft.AspNetCore.Components.ComponentBase.OnAfterRenderAsync(System.Boolean)" />
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.FluentSlider`1.FormatValueAsString(`0)">
             <summary>
@@ -23903,7 +24372,7 @@
             Converts the current theme custom object to a dictionary, excluding properties with null, empty string, or zero values.
             </summary>
             <param name="theme"></param>
-            <returns></returns>
+            <returns>A dictionary using ordinal, case-sensitive key comparison.</returns>
         </member>
         <member name="M:Microsoft.FluentUI.AspNetCore.Components.ThemeExtensions.ToJson(Microsoft.FluentUI.AspNetCore.Components.Theme)">
             <summary>
@@ -27903,6 +28372,33 @@
             The item can be hidden with an ellipsis indicator when space is constrained.
             </summary>
         </member>
+        <member name="T:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode">
+            <summary>
+            Specifies how the overflow popup is opened and closed.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Click">
+            <summary>
+            The popup is toggled by clicking the overflow button.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.MouseOver">
+            <summary>
+            The popup opens when the mouse enters the overflow button and stays open while moving into its content.
+            It closes after a short delay when the mouse leaves both the button and the popup (unless the focus is inside the popup),
+            or when Escape is pressed.
+            Clicking and keyboard activation remain available.
+            </summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Manual">
+            <summary>
+            The overflow button does not open the popup: clicking it (or activating it with the keyboard) only raises
+            <see cref="P:Microsoft.FluentUI.AspNetCore.Components.FluentOverflowPopup`1.OnMoreClick"/>, so you can decide what to do, such as opening a dialog.
+            Open or close the popup with <see cref="M:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.ShowPopupAsync"/>,
+            <see cref="M:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.HidePopupAsync"/> or <see cref="M:Microsoft.FluentUI.AspNetCore.Components.OverflowMoreClickEventArgs`1.TogglePopupAsync"/>.
+            Requires an interactive render mode: without it, the button toggles the popup as in <see cref="F:Microsoft.FluentUI.AspNetCore.Components.OverflowTriggerMode.Click"/> mode.
+            </summary>
+        </member>
         <member name="T:Microsoft.FluentUI.AspNetCore.Components.OverlayCloseMode">
             <summary>
             The close mode of an overlay component.
@@ -29195,6 +29691,9 @@
             <summary>
             Event arguments for the FluentOverflow overflow change event.
             </summary>
+        </member>
+        <member name="M:Microsoft.FluentUI.AspNetCore.Components.OverflowChangedEventArgs.#ctor">
+            <summary />
         </member>
         <member name="P:Microsoft.FluentUI.AspNetCore.Components.OverflowChangedEventArgs.Id">
             <summary>
@@ -30779,7 +31278,7 @@
             ○ Match if at the beginning of the string.<br/>
             ○ Match '-' atomically, optionally.<br/>
             ○ Match a character in the set [A-Z_a-z] greedily at least once.<br/>
-            ○ Match a character in the set [-0-9A-Z_a-z] atomically any number of times.<br/>
+            ○ Match a character in the set [\-0-9A-Z_a-z] atomically any number of times.<br/>
             ○ Match if at the end of the string or if before an ending newline.<br/>
             </code>
             </remarks>
@@ -31116,7 +31615,7 @@
             <code>RegexOptions.NonBacktracking</code><br/>
             Explanation:<br/>
             <code>
-            ○ Match a character in the set [^-.0-:A-Z_a-z].<br/>
+            ○ Match a character in the set [^\-.0-:A-Z_a-z].<br/>
             </code>
             </remarks>
         </member>
@@ -31295,7 +31794,7 @@
                                     ○ Match a character in the set [Tt].<br/>
                                     ○ Match a character in the set [Aa].<br/>
                                     ○ Match '-'.<br/>
-                                    ○ Match a character in the set [-0-9A-Za-z\u212A] greedily at least once.<br/>
+                                    ○ Match a character in the set [\-0-9A-Za-z\u212A] greedily at least once.<br/>
                             ○ Match a whitespace character greedily any number of times.<br/>
                             ○ Match '='.<br/>
                             ○ Match a whitespace character greedily any number of times.<br/>
@@ -31363,13 +31862,13 @@
             ○ Match if at the beginning of the string.<br/>
             ○ Match '&lt;'.<br/>
             ○ "tag" capture group.<br/>
-                ○ Match a character in the set [A-Za-z].<br/>
-                ○ Match a character in the set [0-9A-Za-z] greedily any number of times.<br/>
+                ○ Match an ASCII letter.<br/>
+                ○ Match an ASCII letter or digit greedily any number of times.<br/>
             ○ Optional (greedy).<br/>
                 ○ Match a whitespace character greedily at least once.<br/>
                 ○ "attribute" capture group.<br/>
-                    ○ Match a character in the set [A-Za-z].<br/>
-                    ○ Match a character in the set [-0-9A-Za-z] greedily any number of times.<br/>
+                    ○ Match an ASCII letter.<br/>
+                    ○ Match a character in the set [\-0-9A-Za-z] greedily any number of times.<br/>
                 ○ Match a whitespace character greedily any number of times.<br/>
                 ○ Match '='.<br/>
                 ○ Match a whitespace character greedily any number of times.<br/>
@@ -31716,6 +32215,15 @@
         <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.ColorPickerInput_OpenPickerTitle">
             <summary>Open color picker</summary>
         </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.ColorPicker_PaletteLabel">
+            <summary>Color palette</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.ColorPicker_SaturationBrightnessLabel">
+            <summary>Saturation and brightness</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.ColorPicker_HueLabel">
+            <summary>Hue</summary>
+        </member>
         <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.Field_ErrorMessage">
             <summary>An error occurred</summary>
         </member>
@@ -32010,8 +32518,20 @@
         <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.SortableList_ItemMoved">
             <summary>Moved to position {0} of {1}</summary>
         </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.SortableList_ItemAdded">
+            <summary>Added to position {0} of {1}</summary>
+        </member>
         <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.SortableList_ItemDropped">
             <summary>Dropped, position {0} of {1}</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.Overflow_StatusNoItems">
+            <summary>No items in overflow</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.Overflow_StatusItemCount">
+            <summary>Overflow item count:{0}</summary>
+        </member>
+        <member name="F:Microsoft.FluentUI.AspNetCore.Components.Localization.LanguageResource.OverflowPopup_MoreButtonLabel">
+            <summary>{0} hidden items</summary>
         </member>
         <member name="T:System.Text.RegularExpressions.Generated.HexColorRegex_0">
             <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the HexColorRegex method.</summary>
@@ -32115,10 +32635,10 @@
         <member name="T:System.Text.RegularExpressions.Generated.Utilities">
             <summary>Helper methods used by generated <see cref="T:System.Text.RegularExpressions.Regex"/>-derived implementations.</summary>
         </member>
-        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_ascii_20FF03FEFFFF87FEFFFF07">
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_asciiLettersAndDigitsAndDashUnderscore">
             <summary>Supports searching for characters in or not in "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz".</summary>
         </member>
-        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_ascii_FEFFFF87FEFFFF07">
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_asciiLettersAndUnderscore">
             <summary>Supports searching for characters in or not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz".</summary>
         </member>
     </members>
