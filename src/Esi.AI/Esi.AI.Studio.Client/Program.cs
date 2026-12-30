@@ -23,6 +23,7 @@ builder.Services.AddScoped<IClientStateStore, ClientStateStore>();
 builder.Services.AddScoped<SignalRDataService>();
 builder.Services.AddScoped<IDataService>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IAudioChatClientService>(services => services.GetRequiredService<SignalRDataService>());
+builder.Services.AddScoped<IAvatarStudioClient>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddSingleton<IStringLocalizer<AvatarResources>, AvatarStringLocalizer>();
 builder.Services.AddScoped<IModelDownloadEvents>(services => services.GetRequiredService<SignalRDataService>());
 builder.Services.AddScoped<IModelRuntimeEvents>(services => services.GetRequiredService<SignalRDataService>());

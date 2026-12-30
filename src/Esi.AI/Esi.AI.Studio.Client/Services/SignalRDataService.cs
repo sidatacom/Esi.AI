@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 
 namespace Esi.AI.Studio.Client.Services;
 
-public sealed class SignalRDataService : IDataService, IAudioChatClientService, ICopilotSessionEvents, IModelDownloadEvents, IModelRuntimeEvents, IBackendRequirementEvents, IApplicationSettingsEvents, IProviderTraceEvents, IInferenceLogEvents, IVulkanLogEvents, ITrainingRunEvents, IBenchmarkRunEvents, IAsyncDisposable
+public sealed class SignalRDataService : IDataService, IAvatarStudioClient, ICopilotSessionEvents, IModelDownloadEvents, IModelRuntimeEvents, IBackendRequirementEvents, IApplicationSettingsEvents, IProviderTraceEvents, IInferenceLogEvents, IVulkanLogEvents, ITrainingRunEvents, IBenchmarkRunEvents, IAsyncDisposable
 {
     private readonly HubConnection connection;
     private readonly IClientStateStore stateStore;
@@ -348,6 +348,19 @@ public sealed class SignalRDataService : IDataService, IAudioChatClientService, 
         await EnsureConnectedAsync(cancellationToken);
         return await connection.InvokeAsync<AudioChatRuntimeReadiness>(
             "AudioChat_Readiness",
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<AvatarStudioStartResult> Avatar_StartAsync(
+        AvatarStudioStartRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await EnsureConnectedAsync(cancellationToken);
+        return await connection.InvokeAsync<AvatarStudioStartResult>(
+            "Avatar_Start",
+            request,
             cancellationToken);
     }
 

@@ -4,7 +4,7 @@ using Esi.AI.Studio.Contracts;
 namespace Esi.AI.Studio.Services;
 
 /// <summary>Rejects browser-only audio-chat use during accidental server-side component rendering.</summary>
-internal sealed class ServerAudioChatClientService : IAudioChatClientService
+internal sealed class ServerAudioChatClientService : IAvatarStudioClient
 {
     event Func<AudioChatStateUpdate, Task>? IAudioChatClientService.AudioChat_State
     {
@@ -68,6 +68,11 @@ internal sealed class ServerAudioChatClientService : IAudioChatClientService
 
     public Task<AudioChatRuntimeReadiness> AudioChat_ReadinessAsync(CancellationToken cancellationToken = default) =>
         throw new InvalidOperationException("AudioChat must run in the Interactive WebAssembly client.");
+
+    public Task<AvatarStudioStartResult> Avatar_StartAsync(
+        AvatarStudioStartRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("Avatar start must run in the Interactive WebAssembly client.");
 
     public Task<AudioChatSessionInfo> AudioChat_StartAsync(
         AudioChatStartRequest request,

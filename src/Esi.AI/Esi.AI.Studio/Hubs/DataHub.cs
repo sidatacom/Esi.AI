@@ -12,7 +12,8 @@ public sealed class DataHub(
     DataService dataService,
     IBackendDiagnosticsService backendDiagnostics,
     IModelDirectoryCatalog modelDirectories,
-    IAudioChatService audioChatService) : Hub
+    IAudioChatService audioChatService,
+    IAvatarStudioSessionService avatarStudioSessionService) : Hub
 {
     public const string LocalTrainingClientsGroup = "local-training-clients";
 
@@ -305,6 +306,14 @@ public sealed class DataHub(
 
     public Task<AudioChatRuntimeReadiness> AudioChat_Readiness() =>
         Task.FromResult(audioChatService.Readiness());
+
+    /// <summary>Starts one server-owned avatar chat and audio session.</summary>
+    public Task<AvatarStudioStartResult> Avatar_Start(AvatarStudioStartRequest request) =>
+        avatarStudioSessionService.StartAsync(
+            Context.ConnectionId,
+            request,
+            useAvatarHub: false,
+            Context.ConnectionAborted);
 
     public Task<AudioChatSessionInfo> AudioChat_Start(AudioChatStartRequest request) =>
         audioChatService.StartAsync(Context.ConnectionId, request, Context.ConnectionAborted);

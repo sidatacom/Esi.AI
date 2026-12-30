@@ -1702,6 +1702,21 @@ public sealed class DataService(
     private async Task<PersistedChat?> Chat_UpdateCoreAsync(Guid id, string userContent, GenerationResult generation, string modelPath, string backend, CancellationToken cancellationToken = default) =>
         await PersistChatUpdateAsync(id, userContent, generation, modelPath, backend, cancellationToken);
 
+    internal async Task<PersistedChat?> PersistAgentChatUpdateAsync(
+        Guid id,
+        string userContent,
+        GenerationResult generation,
+        string modelPath,
+        string backend,
+        CancellationToken cancellationToken = default) =>
+        await PersistChatUpdateAsync(
+            id,
+            userContent,
+            generation,
+            modelPath,
+            backend,
+            cancellationToken).ConfigureAwait(false);
+
     private async Task<PersistedChat?> PersistChatUpdateAsync(Guid id, string userContent, GenerationResult generation, string modelPath, string backend, CancellationToken cancellationToken = default)
     {
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);

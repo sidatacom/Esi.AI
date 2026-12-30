@@ -164,9 +164,13 @@ public sealed class OpenAiBackendBridgeServer : IHostedService, IAsyncDisposable
             var stream = true;
             if (!string.IsNullOrWhiteSpace(requestJson))
             {
-                using var document = JsonDocument.Parse(requestJson);
-                stream = !document.RootElement.TryGetProperty("stream", out var streamProperty) ||
-                    streamProperty.ValueKind is not JsonValueKind.False;
+                var request = JsonSerializer.Deserialize<OpenAiChatRequest>(
+                    requestJson,
+                    JsonOptions)
+                    ?? throw new InvalidDataException(
+                        "The internal OpenAI request could not be deserialized.");
+                stream = request.Stream;
+                session.ApplyRequest(request);
             }
 
             if (stream)
@@ -334,6 +338,76 @@ public sealed class OpenAiBackendBridgeServer : IHostedService, IAsyncDisposable
             : null;
     }
 
+    private static OpenAiBackendChatRequest MergeRequest(
+        OpenAiBackendChatRequest existing,
+        OpenAiChatRequest incoming)
+    {
+        var structuredMessages = existing.StructuredMessages;
+        var messages = existing.Messages;
+        if (incoming.Messages is { Count: > 0 }
+            && incoming.Messages.All(message => IsStringContent(message.Content)))
+        {
+            structuredMessages = incoming.Messages;
+            messages = incoming.Messages.Select(message => new ChatMessage(
+                message.Role,
+                ReadStringContent(message.Content),
+                ToolCalls: message.ToolCalls,
+                ToolCallId: message.ToolCallId)).ToArray();
+        }
+
+        var options = existing.Options with
+        {
+            MaxTokens = incoming.MaxCompletionTokens
+                ?? incoming.MaxTokens
+                ?? existing.Options.MaxTokens,
+            Temperature = incoming.Temperature ?? existing.Options.Temperature,
+            TopP = incoming.TopP ?? existing.Options.TopP,
+            TopK = incoming.TopK ?? existing.Options.TopK,
+            MinP = incoming.MinP ?? existing.Options.MinP,
+            RepetitionPenalty = incoming.RepetitionPenalty
+                ?? existing.Options.RepetitionPenalty,
+            FrequencyPenalty = incoming.FrequencyPenalty
+                ?? existing.Options.FrequencyPenalty,
+            PresencePenalty = incoming.PresencePenalty
+                ?? existing.Options.PresencePenalty,
+            Seed = incoming.Seed ?? existing.Options.Seed,
+            StopSequences = incoming.Stop ?? existing.Options.StopSequences,
+            ReasoningEffort = incoming.ReasoningEffort
+                ?? existing.Options.ReasoningEffort,
+            Tools = incoming.Tools ?? existing.Options.Tools,
+            ToolChoice = incoming.ToolChoice ?? existing.Options.ToolChoice,
+            StructuredOutputJsonSchema =
+                incoming.ResponseFormat?.GetRawText()
+                ?? existing.Options.StructuredOutputJsonSchema
+        };
+
+        return existing with
+        {
+            StructuredMessages = structuredMessages,
+            Messages = messages,
+            Tools = incoming.Tools ?? existing.Tools,
+            Options = options
+        };
+    }
+
+    private static bool IsStringContent(object? content) =>
+        content is null
+        || content is string
+        || content is JsonElement { ValueKind: JsonValueKind.String or JsonValueKind.Null };
+
+    private static string ReadStringContent(object? content)
+    {
+        if (content is string text)
+        {
+            return text;
+        }
+
+        return content is JsonElement element
+            && element.ValueKind == JsonValueKind.String
+                ? element.GetString() ?? string.Empty
+                : string.Empty;
+    }
+
     private static int ReserveLoopbackPort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -369,7 +443,13 @@ public sealed class OpenAiBackendBridgeServer : IHostedService, IAsyncDisposable
         /// <summary>Gets the one-use bearer token for this bridge session.</summary>
         public string Token { get; }
 
-        internal OpenAiBackendChatRequest Request { get; }
+        internal OpenAiBackendChatRequest Request { get; private set; }
+
+        internal void ApplyRequest(OpenAiChatRequest request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            Request = MergeRequest(Request, request);
+        }
 
         /// <summary>Waits for the exact backend result after Semantic Kernel completes the HTTP call.</summary>
         public Task<GenerationResult> GetCompletionAsync(CancellationToken cancellationToken) =>

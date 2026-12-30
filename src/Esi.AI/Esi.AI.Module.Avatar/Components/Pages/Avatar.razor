@@ -7,8 +7,7 @@
 @namespace Esi.AI.Module.Avatar
 @implements IAsyncDisposable
 
-@inject IDataService DataService
-@inject IAudioChatClientService AudioChatClient
+@inject IAvatarStudioClient AvatarStudioClient
 @inject IJSRuntime JSRuntime
 @inject ILogger<Avatar> Logger
 @inject IStringLocalizer<AvatarResources> Localizer
@@ -118,7 +117,6 @@
     private IJSObjectReference? _microphoneModule;
     private DotNetObjectReference<Avatar>? _dotNetReference;
     private AudioChatSessionInfo? _session;
-    private PersistedChat? _chat;
     private readonly Dictionary<Guid, (int LastSequence, int LastPlayedSequence)> _playbackQueue = [];
     private readonly Dictionary<(Guid TurnId, int Sequence), IReadOnlyList<AudioChatVisemeFrame>> _visemeUpdates = [];
     private readonly SemaphoreSlim _playbackGate = new(1, 1);
@@ -144,15 +142,15 @@
     protected override void OnInitialized()
     {
         AddDisplayedMessage(true, Localizer["Avatar_Greeting"]);
-        AudioChatClient.AudioChat_State += HandleStateAsync;
-        AudioChatClient.AudioChat_Transcript += HandleTranscriptAsync;
-        AudioChatClient.AudioChat_Text += HandleTextAsync;
-        AudioChatClient.AudioChat_AudioChunk += HandleAudioChunkAsync;
-        AudioChatClient.AudioChat_VisemeUpdate += HandleVisemeUpdateAsync;
-        AudioChatClient.AudioChat_PlaybackReady += HandlePlaybackReadyAsync;
-        AudioChatClient.AudioChat_TurnCompleted += HandleTurnCompletedAsync;
-        AudioChatClient.AudioChat_TurnCancelled += HandleTurnCancelledAsync;
-        AudioChatClient.AudioChat_Error += HandleAudioErrorAsync;
+        AvatarStudioClient.AudioChat_State += HandleStateAsync;
+        AvatarStudioClient.AudioChat_Transcript += HandleTranscriptAsync;
+        AvatarStudioClient.AudioChat_Text += HandleTextAsync;
+        AvatarStudioClient.AudioChat_AudioChunk += HandleAudioChunkAsync;
+        AvatarStudioClient.AudioChat_VisemeUpdate += HandleVisemeUpdateAsync;
+        AvatarStudioClient.AudioChat_PlaybackReady += HandlePlaybackReadyAsync;
+        AvatarStudioClient.AudioChat_TurnCompleted += HandleTurnCompletedAsync;
+        AvatarStudioClient.AudioChat_TurnCancelled += HandleTurnCancelledAsync;
+        AvatarStudioClient.AudioChat_Error += HandleAudioErrorAsync;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -209,95 +207,34 @@
             var unlockAudioTask = _avatarSceneModule!
                 .InvokeVoidAsync("unlockAudio", "avatar-canvas")
                 .AsTask();
-            var readiness = await AudioChatClient.AudioChat_ReadinessAsync();
+            var readiness = await AvatarStudioClient.AudioChat_ReadinessAsync();
             if (!readiness.IsReady)
                 throw new InvalidOperationException(readiness.WhisperIssue ?? readiness.TtsIssue ?? readiness.ConfigurationIssue);
             if (_microphoneModule is null)
                 throw new InvalidOperationException("The avatar microphone module is not initialized.");
 
-            var loaded = await DataService.LoadedModel_ReadAsync();
             var preferredConfigurationIdText = await _microphoneModule.InvokeAsync<string>(
                 "getPreferredModelConfigurationId") ?? string.Empty;
-            if (Guid.TryParse(preferredConfigurationIdText, out var preferredConfigurationId))
-            {
-                var configuration = await DataService.ModelConfiguration_ReadAsync(
-                    preferredConfigurationId)
-                    ?? throw new InvalidOperationException(
-                        "Die gespeicherte Avatar-LLM-Konfiguration wurde nicht gefunden.");
-                var isSelectedConfigurationLoaded = loaded.LoadedModels.Any(model =>
-                    string.Equals(
-                        model.ModelPath,
-                        configuration.ModelPath,
-                        StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(
-                        model.BackendVariantId,
-                        configuration.BackendVariantId,
-                        StringComparison.OrdinalIgnoreCase));
-                if (!isSelectedConfigurationLoaded)
-                {
-                    var models = await DataService.Model_ReadAsync();
-                    var model = models.SingleOrDefault(item =>
-                        string.Equals(
-                            item.Path,
-                            configuration.ModelPath,
-                            StringComparison.OrdinalIgnoreCase))
-                        ?? throw new InvalidOperationException(
-                            "Für die gespeicherte Avatar-LLM-Konfiguration wurde kein Studio-Modell gefunden.");
-                    loaded = await DataService.LoadConfiguredModelAsync(
-                        new ApplicationModelLoadRequest(model.Id, configuration.Id));
-                }
-            }
-            else if (!loaded.IsModelLoaded || string.IsNullOrWhiteSpace(loaded.ModelPath))
-            {
-                var configurationIdText = ConfigurationRoot["Avatar:ConfigurationId"];
-                if (!Guid.TryParse(configurationIdText, out var configurationId))
-                {
-                    throw new InvalidOperationException(
-                        "No Studio model is loaded and Avatar:ConfigurationId is not configured.");
-                }
-
-                var configuration = await DataService.ModelConfiguration_ReadAsync(configurationId)
-                    ?? throw new InvalidOperationException(
-                        "Die konfigurierte Avatar-LLM-Konfiguration wurde nicht gefunden.");
-                var models = await DataService.Model_ReadAsync();
-                var model = models.SingleOrDefault(item =>
-                    string.Equals(
-                        item.Path,
-                        configuration.ModelPath,
-                        StringComparison.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException(
-                        "Für die konfigurierte Avatar-LLM-Konfiguration wurde kein Studio-Modell gefunden.");
-                loaded = await DataService.LoadConfiguredModelAsync(
-                    new ApplicationModelLoadRequest(model.Id, configuration.Id));
-                if (!loaded.IsModelLoaded || string.IsNullOrWhiteSpace(loaded.ModelPath))
-                    throw new InvalidOperationException("The configured Studio avatar model could not be loaded.");
-            }
-            if (!loaded.IsModelLoaded ||
-                string.IsNullOrWhiteSpace(loaded.ModelPath) ||
-                string.IsNullOrWhiteSpace(loaded.Backend))
-                throw new InvalidOperationException("The selected Studio avatar model is not loaded.");
-
-            _chat = await DataService.Chat_CreateAsync(new CreateChatRequest("Avatar reception"));
+            Guid? preferredConfigurationId = Guid.TryParse(
+                preferredConfigurationIdText,
+                out var parsedConfigurationId)
+                    ? parsedConfigurationId
+                    : null;
             var voiceProfileId = await _microphoneModule.InvokeAsync<string>(
                 "getPreferredVoiceProfileId") ?? string.Empty;
-            var systemPrompt = await _microphoneModule.InvokeAsync<string>(
-                "getPreferredSystemPrompt") ?? string.Empty;
             var voiceGender = await _microphoneModule.InvokeAsync<string>(
                 "getPreferredVoiceGender") ?? string.Empty;
             var defaultLocale = await _microphoneModule.InvokeAsync<string>(
                 "getPreferredDefaultLocale") ?? "de-DE";
             var synthesisSettings = await _microphoneModule.InvokeAsync<AudioChatSynthesisSettings>(
                 "getPreferredSynthesisSettings");
-            _session = await AudioChatClient.AudioChat_StartAsync(new AudioChatStartRequest(
-                _chat.Id,
-                loaded.ModelPath,
-                loaded.Backend,
-                loaded.BackendVariantId,
-                SystemPrompt: systemPrompt,
+            var started = await AvatarStudioClient.Avatar_StartAsync(new AvatarStudioStartRequest(
+                preferredConfigurationId,
                 VoiceProfileId: voiceProfileId,
                 VoiceGender: voiceGender,
                 DefaultLocale: defaultLocale,
                 SynthesisSettings: synthesisSettings));
+            _session = started.Session;
             _microphoneActive = true;
             _microphoneChunkCount = 0;
             _microphoneLevelPercent = 0;
@@ -306,7 +243,7 @@
             await unlockAudioTask;
             var microphoneDeviceId = await _microphoneModule.InvokeAsync<string>(
                 "getPreferredMicrophoneDeviceId") ?? string.Empty;
-            await AudioChatClient.AudioChat_GreetAsync(
+            await AvatarStudioClient.AudioChat_GreetAsync(
                 new AudioChatGreetingRequest(
                     _session.SessionId,
                     Localizer["Avatar_Greeting"]));
@@ -342,7 +279,7 @@
 
         _microphoneActive = true;
         _microphoneChunkCount++;
-        var receipt = await AudioChatClient.AudioChat_AudioChunkAsync(
+        var receipt = await AvatarStudioClient.AudioChat_AudioChunkAsync(
             new AudioChatAudioChunkRequest(_session.SessionId, pcm));
         if (!receipt.Accepted)
         {
@@ -382,7 +319,7 @@
         _errorMessage = message;
         if (_session is not null)
         {
-            await AudioChatClient.AudioChat_StopAsync(_session.SessionId);
+            await AvatarStudioClient.AudioChat_StopAsync(_session.SessionId);
             _session = null;
         }
         await InvokeAsync(StateHasChanged);
@@ -507,7 +444,7 @@
             return;
         }
 
-        if (await AudioChatClient.AudioChat_PlaybackCompletedAsync(_session.SessionId, turnId))
+        if (await AvatarStudioClient.AudioChat_PlaybackCompletedAsync(_session.SessionId, turnId))
         {
             _playbackQueue.Remove(turnId);
         }
@@ -546,15 +483,15 @@
 
     public async ValueTask DisposeAsync()
     {
-        AudioChatClient.AudioChat_State -= HandleStateAsync;
-        AudioChatClient.AudioChat_Transcript -= HandleTranscriptAsync;
-        AudioChatClient.AudioChat_Text -= HandleTextAsync;
-        AudioChatClient.AudioChat_AudioChunk -= HandleAudioChunkAsync;
-        AudioChatClient.AudioChat_VisemeUpdate -= HandleVisemeUpdateAsync;
-        AudioChatClient.AudioChat_PlaybackReady -= HandlePlaybackReadyAsync;
-        AudioChatClient.AudioChat_TurnCompleted -= HandleTurnCompletedAsync;
-        AudioChatClient.AudioChat_TurnCancelled -= HandleTurnCancelledAsync;
-        AudioChatClient.AudioChat_Error -= HandleAudioErrorAsync;
+        AvatarStudioClient.AudioChat_State -= HandleStateAsync;
+        AvatarStudioClient.AudioChat_Transcript -= HandleTranscriptAsync;
+        AvatarStudioClient.AudioChat_Text -= HandleTextAsync;
+        AvatarStudioClient.AudioChat_AudioChunk -= HandleAudioChunkAsync;
+        AvatarStudioClient.AudioChat_VisemeUpdate -= HandleVisemeUpdateAsync;
+        AvatarStudioClient.AudioChat_PlaybackReady -= HandlePlaybackReadyAsync;
+        AvatarStudioClient.AudioChat_TurnCompleted -= HandleTurnCompletedAsync;
+        AvatarStudioClient.AudioChat_TurnCancelled -= HandleTurnCancelledAsync;
+        AvatarStudioClient.AudioChat_Error -= HandleAudioErrorAsync;
         if (_microphoneModule is not null && _dotNetReference is not null)
         {
             try
@@ -567,7 +504,7 @@
             }
         }
         if (_session is not null)
-            await AudioChatClient.AudioChat_StopAsync(_session.SessionId);
+            await AvatarStudioClient.AudioChat_StopAsync(_session.SessionId);
         _dotNetReference?.Dispose();
         if (_avatarSceneModule is not null)
         {

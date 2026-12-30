@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -7,9 +8,11 @@ using Elsa.Studio.Workflows.Designer.Extensions;
 using System.Net.Http.Headers;
 using Esi.AI.Studio.Components;
 using Esi.AI.Studio.Components.Account;
+using Esi.AI.Studio.Authentication;
 using Esi.AI.Studio.Data;
 using Esi.AI.Studio.Hubs;
 using Esi.AI.Studio.Services;
+using Esi.AI.Studio.Services.Avatar;
 using Esi.AI.Studio.Client.Services;
 using Esi.AI.Studio.Contracts;
 using Esi.AI.Core.ModelLoading;
@@ -21,6 +24,7 @@ using Esi.AI.Workflow;
 using Microsoft.FluentUI.AspNetCore.Components;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using ModelContextProtocol.AspNetCore;
 
 using var singleInstanceMutex = new Mutex(false, "Esi.AI.Studio");
 try
@@ -58,10 +62,39 @@ builder.Services.AddSignalR(options =>
     options.MaximumReceiveMessageSize = 8 * 1024 * 1024;
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
 });
+var avatarOrigins = builder.Configuration
+    .GetSection($"{AvatarAgentOptions.SectionName}:AllowedOrigins")
+    .Get<string[]>() ?? [];
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AvatarClient", policy =>
+    {
+        if (avatarOrigins.Length > 0)
+        {
+            policy
+                .WithOrigins(avatarOrigins)
+                .AllowAnyHeader()
+                .AllowAnyMethod()
+                .AllowCredentials();
+        }
+    });
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddOpenApi();
 builder.Services.AddHttpContextAccessor();
+builder.Services.Configure<AppointmentHubOptions>(
+    builder.Configuration.GetSection(AppointmentHubOptions.SectionName));
+builder.Services.Configure<AvatarAgentOptions>(
+    builder.Configuration.GetSection(AvatarAgentOptions.SectionName));
+builder.Services.AddSingleton<AvatarMcpAccessKey>();
+builder.Services.AddSingleton<AvatarMcpToolGuard>();
+builder.Services.AddMcpServer()
+    .WithHttpTransport(options =>
+    {
+        options.SessionMode = HttpServerSessionMode.Stateless;
+    })
+    .WithTools<AppointmentConfirmMcpTools>();
 builder.Services.AddScoped<HttpClient>(serviceProvider =>
 {
     var request = serviceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext?.Request
@@ -107,6 +140,19 @@ builder.Services.AddAuthentication(options =>
                 context.Response.Redirect(context.RedirectUri);
                 return Task.CompletedTask;
             };
+        });
+builder.Services.AddAuthentication()
+        .AddScheme<AuthenticationSchemeOptions, AvatarDeviceAuthenticationHandler>(
+            AvatarDeviceAuthenticationHandler.SchemeName,
+            _ => { });
+
+builder.Services.AddAuthorizationBuilder()
+        .AddPolicy("AvatarClient", policy =>
+        {
+            policy.AddAuthenticationSchemes(
+                IdentityConstants.ApplicationScheme,
+                AvatarDeviceAuthenticationHandler.SchemeName);
+            policy.RequireAuthenticatedUser();
         });
     });
 
@@ -154,6 +200,8 @@ builder.Services.AddHostedService(services => services.GetRequiredService<ModelR
 builder.Services.AddSingleton<IInferenceFailureCoordinator, InferenceFailureCoordinator>();
 builder.Services.Configure<AudioChatOptions>(builder.Configuration.GetSection(AudioChatOptions.SectionName));
 builder.Services.AddScoped<IAudioChatClientService, ServerAudioChatClientService>();
+builder.Services.AddScoped<IAvatarStudioClient>(
+    services => (IAvatarStudioClient)services.GetRequiredService<IAudioChatClientService>());
 builder.Services.AddSingleton<IAudioTranscriber>(services =>
     new WhisperCppTranscriber(
         services.GetRequiredService<IOptions<AudioChatOptions>>(),
@@ -172,16 +220,26 @@ builder.Services.AddSingleton<SupertonicTtsSynthesizer>(services =>
         services.GetRequiredService<ILogger<SupertonicTtsSynthesizer>>()));
 builder.Services.AddSingleton<IAudioSpeechSynthesizer>(
     services => services.GetRequiredService<SupertonicTtsSynthesizer>());
+builder.Services.AddScoped<IAvatarStudioSessionService, AvatarStudioSessionService>();
+builder.Services.AddScoped<IAvatarAgentRuntime, AgentFrameworkAvatarRuntime>();
+builder.Services.AddSingleton<AppointmentHubClient>();
+builder.Services.AddSingleton<IAppointmentHubClient>(
+    services => services.GetRequiredService<AppointmentHubClient>());
+builder.Services.AddHostedService(
+    services => services.GetRequiredService<AppointmentHubClient>());
 builder.Services.AddHostedService(
     services => services.GetRequiredService<SupertonicTtsSynthesizer>());
-builder.Services.AddSingleton<IAudioChatService>(services =>
+builder.Services.AddSingleton<AudioChatService>(services =>
     new AudioChatService(
         services.GetRequiredService<IOptions<AudioChatOptions>>(),
         services.GetRequiredService<IAudioTranscriber>(),
         services.GetRequiredService<IAudioSpeechSynthesizer>(),
         services.GetRequiredService<IServiceScopeFactory>(),
         services.GetRequiredService<IHubContext<DataHub>>(),
+        services.GetRequiredService<IHubContext<AvatarHub>>(),
         services.GetRequiredService<ILogger<AudioChatService>>()));
+builder.Services.AddSingleton<IAudioChatService>(
+    services => services.GetRequiredService<AudioChatService>());
 builder.Services.AddSingleton<ApplicationSettingsService>();
 builder.Services.AddSingleton<InferenceTimeoutPolicy>();
 builder.Services.AddSingleton<OptimajetFlowRuntime>();
@@ -271,6 +329,9 @@ else
 
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseCors("AvatarClient");
 app.UseAntiforgery();
 
 app.MapOpenApi();
@@ -286,7 +347,28 @@ app.MapRazorComponents<App>()
         typeof(Esi.AI.Studio.Client._Imports).Assembly,
         typeof(Esi.AI.Module.Copilot.Copilot).Assembly,
         typeof(Esi.AI.Module.Avatar.AvatarModuleMarker).Assembly);
+var avatarMcpEndpoint = app.MapMcp("/mcp/avatar");
+avatarMcpEndpoint.AddEndpointFilter(async (context, next) =>
+{
+    var httpContext = context.HttpContext;
+    var remoteAddress = httpContext.Connection.RemoteIpAddress;
+    var accessKey = httpContext.RequestServices
+        .GetRequiredService<AvatarMcpAccessKey>().Value;
+    if (remoteAddress is null
+        || !System.Net.IPAddress.IsLoopback(remoteAddress)
+        || !string.Equals(
+            httpContext.Request.Headers["X-Esi-Avatar-Mcp-Key"].ToString(),
+            accessKey,
+            StringComparison.Ordinal))
+    {
+        return Results.NotFound();
+    }
+
+    return await next(context);
+});
 app.MapHub<DataHub>("/hubs/data");
+app.MapHub<AvatarHub>("/hubs/avatar")
+    .RequireCors("AvatarClient");
 
 // Add additional endpoints required by the Identity /Account Razor components.
 app.MapAdditionalIdentityEndpoints();

@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using Esi.AI.Models;
 using Esi.AI.Studio.Contracts;
 using Esi.AI.Studio.Hubs;
+using Esi.AI.Studio.Services.Avatar;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 
@@ -27,6 +28,7 @@ internal sealed class AudioChatService(
     IAudioSpeechSynthesizer speechSynthesizer,
     IServiceScopeFactory scopeFactory,
     IHubContext<DataHub> hubContext,
+    IHubContext<AvatarHub> avatarHubContext,
     ILogger<AudioChatService> logger) : IAudioChatService
 {
     private readonly ConcurrentDictionary<string, AudioSession> sessions = new(StringComparer.Ordinal);
@@ -73,6 +75,27 @@ internal sealed class AudioChatService(
     public async Task<AudioChatSessionInfo> StartAsync(
         string connectionId,
         AudioChatStartRequest request,
+        CancellationToken cancellationToken) =>
+        await StartCoreAsync(
+            connectionId,
+            request,
+            false,
+            cancellationToken).ConfigureAwait(false);
+
+    internal async Task<AudioChatSessionInfo> StartForAvatarHubAsync(
+        string connectionId,
+        AudioChatStartRequest request,
+        CancellationToken cancellationToken) =>
+        await StartCoreAsync(
+            connectionId,
+            request,
+            true,
+            cancellationToken).ConfigureAwait(false);
+
+    private async Task<AudioChatSessionInfo> StartCoreAsync(
+        string connectionId,
+        AudioChatStartRequest request,
+        bool useAvatarHub,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
@@ -103,7 +126,8 @@ internal sealed class AudioChatService(
             request,
             options.Value,
             cancellationToken,
-            false);
+            false,
+            useAvatarHub);
         if (!sessions.TryAdd(connectionId, session))
         {
             session.Dispose();
@@ -145,7 +169,7 @@ internal sealed class AudioChatService(
                 session.AcceptLanguage(languageProfile.Locale).Generation,
                 languageProfile.VoiceProfileId,
                 turnCancellation.Token).ConfigureAwait(false);
-            await hubContext.Clients.Client(connectionId)
+            await GetClient(session)
                 .SendAsync(
                     "AudioChat_PlaybackReady",
                     new AudioChatPlaybackReady(session.Id, turnId, 0),
@@ -186,7 +210,7 @@ internal sealed class AudioChatService(
             rms >= options.Value.BargeInThresholdRms &&
             session.TryCancelTurn(out var cancelledTurnId))
         {
-            await hubContext.Clients.Client(connectionId)
+            await GetClient(session)
                 .SendAsync(
                     "AudioChat_TurnCancelled",
                     new AudioChatTurnCancelled(session.Id, cancelledTurnId, "visitor-speech"),
@@ -307,7 +331,7 @@ internal sealed class AudioChatService(
             var transcription = await transcriber.TranscribeAsync(pcm16Mono, turnToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(transcription.Text))
                 return;
-            await hubContext.Clients.Client(session.ConnectionId)
+            await GetClient(session)
                 .SendAsync(
                     "AudioChat_Transcript",
                     new AudioChatTranscriptUpdate(
@@ -399,8 +423,6 @@ internal sealed class AudioChatService(
                     turnToken).ConfigureAwait(false);
             await SendStateAsync(session, "responding", turnToken).ConfigureAwait(false);
 
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var dataService = scope.ServiceProvider.GetRequiredService<IDataService>();
             var systemPrompt = BuildLowLatencySystemPrompt(
                 session.Request.ModelPath,
                 session.Request.SystemPrompt);
@@ -417,8 +439,12 @@ internal sealed class AudioChatService(
             var audioSequence = 0;
             var lastAudioSequence = -1;
             TaskCompletionSource? playbackCompletion = null;
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var avatarAgentRuntime =
+                scope.ServiceProvider.GetRequiredService<IAvatarAgentRuntime>();
 
-            await foreach (var update in dataService.Chat_UpdateStreamAsync(
+            await foreach (var update in avatarAgentRuntime.RunAsync(
+                turnId,
                 session.Request.ChatId,
                 chatRequest,
                 turnToken).WithCancellation(turnToken).ConfigureAwait(false))
@@ -432,7 +458,7 @@ internal sealed class AudioChatService(
                 if (string.IsNullOrEmpty(update.Delta))
                     continue;
 
-                await hubContext.Clients.Client(session.ConnectionId)
+                await GetClient(session)
                     .SendAsync("AudioChat_Text", new AudioChatTextUpdate(session.Id, turnId, update.Delta), turnToken)
                     .ConfigureAwait(false);
                 pendingSpeech.Append(update.Delta);
@@ -482,7 +508,7 @@ internal sealed class AudioChatService(
 
             if (playbackCompletion is not null)
             {
-                await hubContext.Clients.Client(session.ConnectionId)
+                await GetClient(session)
                     .SendAsync(
                         "AudioChat_PlaybackReady",
                         new AudioChatPlaybackReady(session.Id, turnId, lastAudioSequence),
@@ -495,7 +521,7 @@ internal sealed class AudioChatService(
                 session.ClearPlayback(turnId);
             }
 
-            await hubContext.Clients.Client(session.ConnectionId)
+            await GetClient(session)
                 .SendAsync("AudioChat_TurnCompleted", new AudioChatTurnCompleted(session.Id, turnId, completedChat), turnToken)
                 .ConfigureAwait(false);
         }
@@ -535,7 +561,7 @@ internal sealed class AudioChatService(
                 cancellationToken)
             .ConfigureAwait(false);
 
-        await hubContext.Clients.Client(session.ConnectionId)
+        await GetClient(session)
             .SendAsync(
                 "AudioChat_AudioChunk",
                 new AudioChatAudioChunk(
@@ -574,7 +600,7 @@ internal sealed class AudioChatService(
             var frames = await framesTask.ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested)
                 return;
-            await hubContext.Clients.Client(session.ConnectionId)
+            await GetClient(session)
                 .SendAsync(
                     "AudioChat_VisemeUpdate",
                     new AudioChatVisemeUpdate(session.Id, turnId, sequence, frames),
@@ -598,7 +624,7 @@ internal sealed class AudioChatService(
         string locale,
         long generation,
         CancellationToken cancellationToken) =>
-        await hubContext.Clients.Client(session.ConnectionId)
+        await GetClient(session)
             .SendAsync(
                 "AudioChat_LanguageChanged",
                 new AudioChatLanguageChanged(session.Id, locale, generation),
@@ -621,7 +647,7 @@ internal sealed class AudioChatService(
         session.SetPlayback(turnId, completion);
         try
         {
-            await hubContext.Clients.Client(session.ConnectionId)
+            await GetClient(session)
                 .SendAsync(
                     "AudioChat_Text",
                     new AudioChatTextUpdate(session.Id, turnId, text),
@@ -636,7 +662,7 @@ internal sealed class AudioChatService(
                 generation,
                 profile.VoiceProfileId,
                 cancellationToken).ConfigureAwait(false);
-            await hubContext.Clients.Client(session.ConnectionId)
+            await GetClient(session)
                 .SendAsync(
                     "AudioChat_PlaybackReady",
                     new AudioChatPlaybackReady(session.Id, turnId, 0),
@@ -652,8 +678,13 @@ internal sealed class AudioChatService(
         }
     }
 
+    private IClientProxy GetClient(AudioSession session) =>
+        session.UseAvatarHub
+            ? avatarHubContext.Clients.Client(session.ConnectionId)
+            : hubContext.Clients.Client(session.ConnectionId);
+
     private async Task SendStateAsync(AudioSession session, string state, CancellationToken cancellationToken) =>
-        await hubContext.Clients.Client(session.ConnectionId)
+        await GetClient(session)
             .SendAsync("AudioChat_State", new AudioChatStateUpdate(session.Id, state), cancellationToken)
             .ConfigureAwait(false);
 
@@ -661,8 +692,13 @@ internal sealed class AudioChatService(
     {
         try
         {
-            await hubContext.Clients.Client(session.ConnectionId)
-                .SendAsync("AudioChat_Error", new AudioChatError(session.Id, exception.Message), CancellationToken.None)
+            await GetClient(session)
+                .SendAsync(
+                    "AudioChat_Error",
+                    new AudioChatError(
+                        session.Id,
+                        "Der Empfang konnte die Anfrage derzeit nicht abschließen."),
+                    CancellationToken.None)
                 .ConfigureAwait(false);
         }
         catch (Exception sendException)
@@ -942,12 +978,14 @@ internal sealed class AudioChatService(
             AudioChatStartRequest request,
             AudioChatOptions options,
             CancellationToken connectionAborted,
-            bool visemeAnalysisEnabled)
+            bool visemeAnalysisEnabled,
+            bool useAvatarHub)
         {
             ConnectionId = connectionId;
             Request = request;
             Id = Guid.NewGuid();
             VisemeAnalysisEnabled = visemeAnalysisEnabled;
+            UseAvatarHub = useAvatarHub;
             Cancellation = CancellationTokenSource.CreateLinkedTokenSource(connectionAborted);
             Audio = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(options.BufferedChunkCapacity)
             {
@@ -966,6 +1004,7 @@ internal sealed class AudioChatService(
         public AudioChatStartRequest Request { get; }
         public Guid Id { get; }
         public bool VisemeAnalysisEnabled { get; }
+        public bool UseAvatarHub { get; }
         public CancellationTokenSource Cancellation { get; }
         public Channel<byte[]> Audio { get; }
         public AudioVoiceActivityDetector VoiceActivityDetector { get; }
